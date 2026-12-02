@@ -29,8 +29,7 @@ defmodule NeumeLab.SineRenderer do
       {:ok, samples} ->
         path = Path.join(multi_track.output_dir, "lab-render-#{unique()}.wav")
 
-        with :ok <- File.mkdir_p(Path.dirname(path)),
-             :ok <- File.write(path, encode_wav(samples)) do
+        with :ok <- Neume.Wav.write(path, samples, @sample_rate) do
           {:ok,
            %MixArtifact{
              path: path,
@@ -103,17 +102,5 @@ defmodule NeumeLab.SineRenderer do
       {value, _rest} -> note_freq(value)
       :error -> nil
     end
-  end
-
-  # 16-bit 单声道 PCM WAV 头 + 数据。
-  defp encode_wav(samples) do
-    data_size = byte_size(samples)
-
-    header =
-      <<"RIFF", 36 + data_size::little-32, "WAVE", "fmt ", 16::little-32, 1::little-16,
-        1::little-16, @sample_rate::little-32, @sample_rate * 2::little-32, 2::little-16,
-        16::little-16, "data", data_size::little-32>>
-
-    header <> samples
   end
 end

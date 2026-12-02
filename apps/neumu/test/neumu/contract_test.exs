@@ -7,21 +7,15 @@ defmodule Neumu.ContractTest do
 
   use ExUnit.Case, async: false
 
+  import Neumu.TestSupport, only: [fixture_project: 2, notes: 1]
+
   @moduletag tmp_dir: true
 
   alias Neumu.{ProjectStub, RefClient}
   alias Neumu.ProjectStub.PhonemesClient
 
   setup %{tmp_dir: tmp_dir} do
-    {registry, stock} = ProjectStub.stock_registry(tmp_dir)
-    project_id = "project-#{System.unique_integer([:positive])}"
-
-    {:ok, _pid} =
-      Neumu.create_project(project_id, ProjectStub.open_opts(registry, tmp_dir, PhonemesClient))
-
-    on_exit(fn ->
-      if Neumu.ProjectServer.whereis(project_id), do: Neumu.close_project(project_id)
-    end)
+    project = fixture_project(tmp_dir, client: PhonemesClient)
 
     # 制品落一个真实文件，导出测试才有源。
     wav_path = Path.join(tmp_dir, "stub.wav")
@@ -29,11 +23,7 @@ defmodule Neumu.ContractTest do
 
     renderer = fn _multi_track -> {:ok, %{ProjectStub.mix_artifact() | path: wav_path}} end
 
-    %{project_id: project_id, stock: stock, renderer: renderer, tmp_dir: tmp_dir}
-  end
-
-  defp notes(client, track_id \\ "lead") do
-    client.snapshot.tracks |> Enum.find(&(&1.id == track_id)) |> Map.fetch!(:notes)
+    Map.put(project, :renderer, renderer)
   end
 
   test "完整契约回路", %{project_id: id, stock: stock, renderer: renderer, tmp_dir: tmp_dir} do
@@ -49,14 +39,14 @@ defmodule Neumu.ContractTest do
 
     assert {:ok, client} = RefClient.open(id)
     assert client.history_pin == 2
-    assert [%{id: "n1", lyric: "la"}] = notes(client)
+    assert [%{id: "n1", lyric: "la"}] = notes(client.snapshot)
 
     # —— 编辑手势：拆分（镜像随 pin 前进同步） ——
     assert {:ok, client} =
              RefClient.dispatch(client, fn -> Neumu.split_note(id, "lead", "n1", 240, "n1b") end)
 
     assert client.history_pin == 3
-    assert [%{id: "n1"}, %{id: "n1b"}] = notes(client)
+    assert [%{id: "n1"}, %{id: "n1b"}] = notes(client.snapshot)
 
     # —— pin 挂载：并发编辑导致 stale，参考客户端重放 ——
     {:ok, stale_token} = Neumu.preflight_pin(id, "lead", "n1")

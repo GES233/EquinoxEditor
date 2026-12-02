@@ -33,7 +33,7 @@ defmodule Coconut.Pickle.Command do
   alias Coconut.Edit.Track, as: EditTrack
   alias Coconut.Pickle.{Op, Patch, Registry, Track, TupleCodec}
 
-  import Coconut.Pickle, only: [pickle_conform?: 1]
+  import Coconut.Pickle, only: [pickle_conform?: 1, traverse_list: 2]
 
   @span {:span, [:start, :stop]}
   @time_sig {:time_sig, [:bar, {:sig, [:num, :den]}]}
@@ -59,17 +59,12 @@ defmodule Coconut.Pickle.Command do
   # ---- dump：payload 按 op 分派 ----
 
   defp dump_payload(:batch, batches, registry) when is_list(batches) do
-    batches
-    |> Enum.reduce_while({:ok, []}, fn {track_id, ops, side_changes}, {:ok, acc} ->
+    traverse_list(batches, fn {track_id, ops, side_changes} ->
       with {:ok, ops} <- dump_ops(ops),
            {:ok, side_changes} <- dump_side_changes(side_changes, registry) do
-        entry = %{track_id: track_id, ops: ops, side_changes: side_changes}
-        {:cont, {:ok, [entry | acc]}}
-      else
-        {:error, _} = err -> {:halt, err}
+        {:ok, %{track_id: track_id, ops: ops, side_changes: side_changes}}
       end
     end)
-    |> reverse_result()
   end
 
   defp dump_payload(:attach_patches, patches, _registry), do: dump_patches(patches)
@@ -104,16 +99,12 @@ defmodule Coconut.Pickle.Command do
   # :consume_dead 的 resolved payload 是 drain 出来的 {patch, reason} 列表；
   # replay 忽略该 payload（重新 drain），存档仅为保真。
   defp dump_payload(:consume_dead, dead, _registry) when is_list(dead) do
-    dead
-    |> Enum.reduce_while({:ok, []}, fn {patch, reason}, {:ok, acc} ->
+    traverse_list(dead, fn {patch, reason} ->
       with {:ok, dumped} <- Patch.dump(patch),
            :ok <- check_conform(reason, :dead_reason) do
-        {:cont, {:ok, [%{patch: dumped, reason: reason} | acc]}}
-      else
-        {:error, _} = err -> {:halt, err}
+        {:ok, %{patch: dumped, reason: reason}}
       end
     end)
-    |> reverse_result()
   end
 
   defp dump_payload(op, payload, _registry), do: {:error, {:invalid_command_payload, op, payload}}
@@ -121,20 +112,16 @@ defmodule Coconut.Pickle.Command do
   # ---- load：payload 按 op 分派 ----
 
   defp load_payload(:batch, batches, registry) when is_list(batches) do
-    batches
-    |> Enum.reduce_while({:ok, []}, fn
-      %{track_id: track_id, ops: ops, side_changes: side_changes}, {:ok, acc} ->
+    traverse_list(batches, fn
+      %{track_id: track_id, ops: ops, side_changes: side_changes} ->
         with {:ok, ops} <- load_ops(ops),
              {:ok, side_changes} <- load_side_changes(side_changes, registry) do
-          {:cont, {:ok, [{track_id, ops, side_changes} | acc]}}
-        else
-          {:error, _} = err -> {:halt, err}
+          {:ok, {track_id, ops, side_changes}}
         end
 
-      other, _acc ->
-        {:halt, {:error, {:invalid_batch_entry_dump, other}}}
+      other ->
+        {:error, {:invalid_batch_entry_dump, other}}
     end)
-    |> reverse_result()
   end
 
   defp load_payload(:attach_patches, patches, _registry), do: load_patches(patches)
@@ -162,32 +149,20 @@ defmodule Coconut.Pickle.Command do
     end
   end
 
-  defp load_payload(:set_time_sigs, events, _registry) when is_list(events) do
-    events
-    |> Enum.reduce_while({:ok, []}, fn dumped, {:ok, acc} ->
-      case TupleCodec.load(dumped, @time_sig) do
-        {:ok, event} -> {:cont, {:ok, [event | acc]}}
-        {:error, _} = err -> {:halt, err}
-      end
-    end)
-    |> reverse_result()
-  end
+  defp load_payload(:set_time_sigs, events, _registry) when is_list(events),
+    do: traverse_list(events, &TupleCodec.load(&1, @time_sig))
 
   defp load_payload(:consume_dead, dead, _registry) when is_list(dead) do
-    dead
-    |> Enum.reduce_while({:ok, []}, fn
-      %{patch: dumped, reason: reason}, {:ok, acc} ->
+    traverse_list(dead, fn
+      %{patch: dumped, reason: reason} ->
         with {:ok, patch} <- Patch.load(dumped),
              :ok <- check_conform(reason, :dead_reason) do
-          {:cont, {:ok, [{patch, reason} | acc]}}
-        else
-          {:error, _} = err -> {:halt, err}
+          {:ok, {patch, reason}}
         end
 
-      other, _acc ->
-        {:halt, {:error, {:invalid_dead_patch_dump, other}}}
+      other ->
+        {:error, {:invalid_dead_patch_dump, other}}
     end)
-    |> reverse_result()
   end
 
   defp load_payload(op, payload, _registry), do: {:error, {:invalid_command_dump, op, payload}}
@@ -309,89 +284,39 @@ defmodule Coconut.Pickle.Command do
 
   # ---- 集合助手 ----
 
-  defp dump_ops(ops) when is_list(ops) do
-    ops
-    |> Enum.reduce_while({:ok, []}, fn op, {:ok, acc} ->
-      case Op.dump(op) do
-        {:ok, dumped} -> {:cont, {:ok, [dumped | acc]}}
-        {:error, _} = err -> {:halt, err}
-      end
-    end)
-    |> reverse_result()
-  end
-
+  defp dump_ops(ops) when is_list(ops), do: traverse_list(ops, &Op.dump/1)
   defp dump_ops(other), do: {:error, {:invalid_ops, other}}
 
-  defp load_ops(ops) when is_list(ops) do
-    ops
-    |> Enum.reduce_while({:ok, []}, fn dumped, {:ok, acc} ->
-      case Op.load(dumped) do
-        {:ok, op} -> {:cont, {:ok, [op | acc]}}
-        {:error, _} = err -> {:halt, err}
-      end
-    end)
-    |> reverse_result()
-  end
-
+  defp load_ops(ops) when is_list(ops), do: traverse_list(ops, &Op.load/1)
   defp load_ops(other), do: {:error, {:invalid_ops_dump, other}}
 
-  defp dump_patches(patches) when is_list(patches) do
-    patches
-    |> Enum.reduce_while({:ok, []}, fn patch, {:ok, acc} ->
-      case Patch.dump(patch) do
-        {:ok, dumped} -> {:cont, {:ok, [dumped | acc]}}
-        {:error, _} = err -> {:halt, err}
-      end
-    end)
-    |> reverse_result()
-  end
-
+  defp dump_patches(patches) when is_list(patches), do: traverse_list(patches, &Patch.dump/1)
   defp dump_patches(other), do: {:error, {:invalid_patches, other}}
 
-  defp load_patches(patches) when is_list(patches) do
-    patches
-    |> Enum.reduce_while({:ok, []}, fn dumped, {:ok, acc} ->
-      case Patch.load(dumped) do
-        {:ok, patch} -> {:cont, {:ok, [patch | acc]}}
-        {:error, _} = err -> {:halt, err}
-      end
-    end)
-    |> reverse_result()
-  end
-
+  defp load_patches(patches) when is_list(patches), do: traverse_list(patches, &Patch.load/1)
   defp load_patches(other), do: {:error, {:invalid_patches_dump, other}}
 
   # discard 三元组 {track_id, patch_id, reason} → map；reason 透传但须 conform。
   defp dump_discards(discards) when is_list(discards) do
-    discards
-    |> Enum.reduce_while({:ok, []}, fn {track_id, patch_id, reason}, {:ok, acc} ->
-      case check_conform(reason, :discard_reason) do
-        :ok ->
-          entry = %{track_id: track_id, patch_id: patch_id, reason: reason}
-          {:cont, {:ok, [entry | acc]}}
-
-        {:error, _} = err ->
-          {:halt, err}
+    traverse_list(discards, fn {track_id, patch_id, reason} ->
+      with :ok <- check_conform(reason, :discard_reason) do
+        {:ok, %{track_id: track_id, patch_id: patch_id, reason: reason}}
       end
     end)
-    |> reverse_result()
   end
 
   defp dump_discards(other), do: {:error, {:invalid_discards, other}}
 
   defp load_discards(discards) when is_list(discards) do
-    discards
-    |> Enum.reduce_while({:ok, []}, fn
-      %{track_id: track_id, patch_id: patch_id, reason: reason}, {:ok, acc} ->
-        case check_conform(reason, :discard_reason) do
-          :ok -> {:cont, {:ok, [{track_id, patch_id, reason} | acc]}}
-          {:error, _} = err -> {:halt, err}
+    traverse_list(discards, fn
+      %{track_id: track_id, patch_id: patch_id, reason: reason} ->
+        with :ok <- check_conform(reason, :discard_reason) do
+          {:ok, {track_id, patch_id, reason}}
         end
 
-      other, _acc ->
-        {:halt, {:error, {:invalid_discard_dump, other}}}
+      other ->
+        {:error, {:invalid_discard_dump, other}}
     end)
-    |> reverse_result()
   end
 
   defp load_discards(other), do: {:error, {:invalid_discards_dump, other}}
@@ -403,7 +328,4 @@ defmodule Coconut.Pickle.Command do
   defp check_conform(value, tag) do
     if pickle_conform?(value), do: :ok, else: {:error, {:"non_conform_#{tag}", value}}
   end
-
-  defp reverse_result({:ok, acc}), do: {:ok, Enum.reverse(acc)}
-  defp reverse_result(err), do: err
 end

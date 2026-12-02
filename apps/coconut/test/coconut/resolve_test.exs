@@ -1,13 +1,13 @@
 defmodule Coconut.ResolveTest do
   use ExUnit.Case, async: true
 
-  alias Coconut.Edit.{Operation, Patch, Track, Workspace}
+  alias Coconut.Edit.{Operation, Patch, Workspace}
   alias Coconut.Engines.Mock
   alias Coconut.Render.Engine
   alias Coconut.Render.Engine.Request
   alias Coconut.Render.Resolve
+  alias Coconut.Scenario
   alias Coconut.Score.Note
-  alias Coconut.Util.ID
 
   @track "vocal"
 
@@ -50,58 +50,16 @@ defmodule Coconut.ResolveTest do
   end
 
   setup do
-    {:ok, track} = Track.new(%{id: @track, module: Track.Vocal})
-
-    {:ok, ws} =
-      Workspace.new(%{
-        id: ID.generate_id("WSpc_"),
-        edit_version: 0,
-        tracks: %{@track => track}
-      })
-
-    {:ok, ws: ws}
+    {:ok, ws: Scenario.base_workspace()}
   end
 
   # ---- Helpers ----
 
-  defp insert_note(ws, id, after_id, span, attrs) do
-    {:ok, ops, changes} =
-      Operation.lower(
-        %Coconut.Edit.Operations.InsertNote{
-          track_id: @track,
-          note_id: id,
-          after_id: after_id,
-          span: span,
-          attrs: attrs
-        },
-        ws,
-        %Operation.Config{}
-      )
+  defp insert_note(ws, id, after_id, span, attrs),
+    do: Scenario.insert_note(ws, id, after_id, span, attrs)
 
-    {:ok, ws} = Workspace.apply_batch(ws, @track, ws.edit_version, ops, changes)
-    ws
-  end
-
-  # Mounts a :lyric patch on `note_id`, capturing the current element's
-  # canonical projection as base — same as a real mount-at-edit-time flow.
-  defp attach_lyric_patch(ws, note_id, payload) do
-    data = Map.fetch!(ws.tracks[@track].elements_by_id, note_id)
-    {:ok, tp} = Tamale.Patch.new(Note.to_canonical(data), payload)
-
-    {:ok, cp} =
-      Patch.new(%{
-        track_id: @track,
-        channel: :lyric,
-        anchor: %Tamale.Anchor.Ordinal{
-          refs: [note_id],
-          at_version: ws.tracks[@track].space.version
-        },
-        tamale_patch: tp
-      })
-
-    {:ok, ws, _minted} = Workspace.attach_patch(ws, cp)
-    ws
-  end
+  defp attach_lyric_patch(ws, note_id, payload),
+    do: Scenario.mount_note_patch(ws, note_id, :lyric, payload)
 
   # Rewrites a note's element data in place (simulating a content edit).
   defp rewrite_note(ws, note_id, attrs) do

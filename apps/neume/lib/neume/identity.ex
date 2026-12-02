@@ -38,8 +38,8 @@ defmodule Neume.Identity do
   """
 
   alias Coconut.Edit.{Patch, Track}
+  alias Neume.Phonology.Ref
   alias Neume.Pin.{Context, Semantics}
-  alias Neume.Syllable
 
   @base_schema "pin_input_v1"
 
@@ -73,13 +73,7 @@ defmodule Neume.Identity do
     view = Track.view(track)
     notes = Map.new(view, fn {id, note, _span} -> {id, note} end)
 
-    memberships =
-      view
-      |> Enum.map(fn {id, note, {start_tick, end_tick}} ->
-        {id, start_tick, end_tick, Syllable.flagged?(note.metadata)}
-      end)
-      |> Syllable.derive_groups()
-      |> Map.new(&{&1.id, &1})
+    memberships = Ref.track_memberships(track)
 
     Map.new(view, fn {id, note, _span} ->
       {id, base(note, Map.fetch!(memberships, id), notes, voicebank_digest)}

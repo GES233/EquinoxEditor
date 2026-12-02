@@ -7,6 +7,8 @@ defmodule Neumu.AuditionTest do
 
   use ExUnit.Case, async: false
 
+  import Neumu.TestSupport
+
   @moduletag tmp_dir: true
 
   alias Neumu.ProjectStub
@@ -40,67 +42,8 @@ defmodule Neumu.AuditionTest do
   # 默认工程：一条 fixture 声库的 "lead" 人声轨 + 一个双音素音符
   # （pin 0 = 空工程，pin 1 = 加轨，pin 2 = 插音符）。
   setup %{tmp_dir: tmp_dir} do
-    {registry, stock} = ProjectStub.stock_registry(tmp_dir)
-    project_id = "project-#{System.unique_integer([:positive])}"
-
-    {:ok, _pid} =
-      Neumu.create_project(project_id, ProjectStub.open_opts(registry, tmp_dir, PhonemesClient))
-
-    {:ok, 1} = Neumu.add_track(project_id, "lead", stock.id)
-
-    {:ok, 2} =
-      Neumu.insert_note(project_id, "lead", "n1", :head, {0, 480}, %{
-        pitch: 60,
-        lyric: "la",
-        phonemes: [["zh", "l"], ["zh", "a"]]
-      })
-
-    on_exit(fn ->
-      if Neumu.ProjectServer.whereis(project_id), do: Neumu.close_project(project_id)
-    end)
-
-    %{project_id: project_id, stock: stock}
+    fixture_project(tmp_dir, client: PhonemesClient, tracks: ["lead"], with_note: true)
   end
-
-  # 递归断言投影只含 plain data：无 PID/函数/引用/端口，无遗留 struct。
-  defp assert_plain_data(term) do
-    refute is_pid(term) or is_function(term) or is_reference(term) or is_port(term),
-           "泄露运行时对象：#{inspect(term)}"
-
-    cond do
-      is_struct(term) -> flunk("泄露 struct：#{inspect(term)}")
-      is_map(term) -> Enum.each(term, fn {k, v} -> assert_plain_data({k, v}) end)
-      is_tuple(term) -> term |> Tuple.to_list() |> Enum.each(&assert_plain_data/1)
-      is_list(term) -> Enum.each(term, &assert_plain_data/1)
-      true -> :ok
-    end
-  end
-
-  # 递归断言结构化投影字段不含 tuple（`:reason` 键例外：facade 契约保持
-  # 结构化 tagged term，末端转换归壳层——见 docs/facade-protocol.md）。
-  defp refute_projection_tuples(term, path \\ [])
-
-  defp refute_projection_tuples(%{reason: _} = map, path) when is_map(map) do
-    Enum.each(map, fn
-      {:reason, _reason} -> :ok
-      {key, value} -> refute_projection_tuples(value, path ++ [key])
-    end)
-  end
-
-  defp refute_projection_tuples(map, path) when is_map(map) do
-    Enum.each(map, fn {key, value} -> refute_projection_tuples(value, path ++ [key]) end)
-  end
-
-  defp refute_projection_tuples(tuple, path) when is_tuple(tuple),
-    do: flunk("tuple 泄露于 #{inspect(path)}：#{inspect(tuple)}")
-
-  defp refute_projection_tuples(list, path) when is_list(list) do
-    list
-    |> Enum.with_index()
-    |> Enum.each(fn {v, i} -> refute_projection_tuples(v, path ++ [i]) end)
-  end
-
-  defp refute_projection_tuples(_term, _path), do: :ok
 
   test "list_voicebanks 返回 plain-data 条目，只读无副作用", %{project_id: id, stock: stock} do
     :ok = Neumu.subscribe(id)
@@ -211,23 +154,8 @@ defmodule Neumu.AuditionTest do
   end
 
   test "默认渲染路径上报轨级与乐句级进度（自由 payload 原样透传）", %{tmp_dir: tmp_dir} do
-    {registry, stock} = ProjectStub.stock_registry(tmp_dir)
-    id = "project-#{System.unique_integer([:positive])}"
-
-    {:ok, _pid} = Neumu.create_project(id, ProjectStub.open_opts(registry, tmp_dir, RenderClient))
-
-    on_exit(fn ->
-      if Neumu.ProjectServer.whereis(id), do: Neumu.close_project(id)
-    end)
-
-    {:ok, 1} = Neumu.add_track(id, "lead", stock.id)
-
-    {:ok, 2} =
-      Neumu.insert_note(id, "lead", "n1", :head, {0, 480}, %{
-        pitch: 60,
-        lyric: "la",
-        phonemes: [["zh", "l"], ["zh", "a"]]
-      })
+    %{project_id: id} =
+      fixture_project(tmp_dir, client: RenderClient, tracks: ["lead"], with_note: true)
 
     :ok = Neumu.subscribe(id)
     assert {:ok, job} = Neumu.submit_render(id)

@@ -170,6 +170,41 @@ defmodule Neume.DiffSingerWindowedTest do
   end
 
   @tag tmp_dir: true
+  test "公开 legacy render/5 命中窗口缓存时不调用 worker", %{tmp_dir: tmp_dir} do
+    voicebank = VoicebankFixture.diffsinger(tmp_dir)
+
+    assert {:ok, editor} =
+             Editor.new(
+               voicebank_path: voicebank,
+               voicebank_mode: :stock,
+               diffsinger_client: CountingClient,
+               diffsinger_client_config: %{test_pid: self()},
+               output_dir: Path.join(tmp_dir, "renders")
+             )
+
+    assert {:ok, editor} =
+             Editor.insert_note(editor, "n1", :head, {0, 480}, %{pitch: 60, lyric: "啊"})
+
+    assert {:ok, editor} =
+             Editor.insert_note(editor, "n2", "n1", {4800, 5280}, %{pitch: 64, lyric: "米"})
+
+    {:ok, request} = Coconut.request(editor.session)
+    pins = %{pitch: %{}, duration: %{}}
+    args = [editor.pipeline_state, request.snapshot, pins, request.globals, editor.track_id]
+
+    assert {:ok, first} = apply(NeumeOpuDs.Pipeline, :render, args)
+    assert Enum.all?(first.windows, &(&1.cache == :miss))
+    assert Enum.count(drain_calls("render")) == 2
+    assert {:ok, first_bytes} = File.read(first.path)
+
+    assert {:ok, second} = apply(NeumeOpuDs.Pipeline, :render, args)
+    assert Enum.all?(second.windows, &(&1.cache == :hit))
+    assert drain_worker_calls() == []
+    assert second.phonemes == first.phonemes
+    assert {:ok, ^first_bytes} = File.read(second.path)
+  end
+
+  @tag tmp_dir: true
   test "analyze 走 Analysis-only 图，不触发 render 也不写音频", %{tmp_dir: tmp_dir} do
     voicebank = VoicebankFixture.diffsinger(tmp_dir)
 

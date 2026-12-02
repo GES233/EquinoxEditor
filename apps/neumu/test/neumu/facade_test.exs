@@ -1,57 +1,15 @@
 defmodule Neumu.FacadeTest do
   use ExUnit.Case, async: false
 
+  import Neumu.TestSupport
+
   @moduletag tmp_dir: true
 
   alias Neumu.ProjectStub
 
   # 默认工程：一条 fixture 声库的 "lead" 人声轨（pin 0 = 空工程，pin 1 = 加轨）。
   setup %{tmp_dir: tmp_dir} do
-    {registry, stock} = ProjectStub.stock_registry(tmp_dir)
-    project_id = "project-#{System.unique_integer([:positive])}"
-    {:ok, _pid} = Neumu.create_project(project_id, ProjectStub.open_opts(registry, tmp_dir))
-    {:ok, 1} = Neumu.add_track(project_id, "lead", stock.id)
-    close_on_exit(project_id)
-
-    %{
-      project_id: project_id,
-      registry: registry,
-      stock: stock,
-      tmp_dir: tmp_dir
-    }
-  end
-
-  defp close_on_exit(project_id) do
-    on_exit(fn ->
-      if Neumu.ProjectServer.whereis(project_id), do: Neumu.close_project(project_id)
-    end)
-  end
-
-  defp track(snapshot, track_id), do: Enum.find(snapshot.tracks, &(&1.id == track_id))
-
-  # 阻塞式 renderer：报告自身 pid 并等待测试进程放行。
-  defp blocking_renderer(test_pid) do
-    fn _multi_track ->
-      send(test_pid, {:render_started, self()})
-
-      receive do
-        :release_render -> {:ok, ProjectStub.mix_artifact()}
-      end
-    end
-  end
-
-  # 递归断言快照只含 plain data：无 PID/函数/引用/端口，也没有遗留 struct。
-  defp assert_plain_data(term) do
-    refute is_pid(term) or is_function(term) or is_reference(term) or is_port(term),
-           "快照泄露运行时对象：#{inspect(term)}"
-
-    cond do
-      is_struct(term) -> flunk("快照泄露 struct：#{inspect(term)}")
-      is_map(term) -> Enum.each(term, fn {k, v} -> assert_plain_data({k, v}) end)
-      is_tuple(term) -> term |> Tuple.to_list() |> Enum.each(&assert_plain_data/1)
-      is_list(term) -> Enum.each(term, &assert_plain_data/1)
-      true -> :ok
-    end
+    fixture_project(tmp_dir, tracks: ["lead"])
   end
 
   test "快照展示轨道、音符、mix/globals 与 History cursor，且不泄露运行时对象", %{
@@ -557,14 +515,5 @@ defmodule Neumu.FacadeTest do
   test "create/load_project 拒绝 nil project_id", %{tmp_dir: tmp_dir} do
     assert {:error, {:invalid_project_id, nil}} = Neumu.create_project(nil)
     assert {:error, {:invalid_project_id, nil}} = Neumu.load_project(nil, Path.join(tmp_dir, "x"))
-  end
-
-  defp snapshot!(project_id) do
-    {:ok, snapshot} = Neumu.snapshot(project_id)
-    snapshot
-  end
-
-  defp notes!(project_id) do
-    project_id |> snapshot!() |> track("lead") |> Map.fetch!(:notes)
   end
 end

@@ -21,6 +21,8 @@ defmodule Coconut.Pickle.Space do
   alias Coconut.Pickle.Op, as: PickleOp
   alias Tamale.Space
 
+  import Coconut.Pickle, only: [traverse_list: 2]
+
   @impl true
   def dump(%Space{} = space) do
     with {:ok, log} <- dump_log(space.log) do
@@ -61,56 +63,18 @@ defmodule Coconut.Pickle.Space do
 
   # log 条目 {version, ops} → [version, [op_dump, ...]]
   defp dump_log(entries) do
-    Enum.reduce_while(entries, {:ok, []}, fn {version, ops}, {:ok, acc} ->
-      case dump_ops(ops) do
-        {:ok, dumped} -> {:cont, {:ok, [[version, dumped] | acc]}}
-        {:error, _} = err -> {:halt, err}
-      end
-    end)
-    |> then(fn
-      {:ok, acc} -> {:ok, Enum.reverse(acc)}
-      err -> err
+    traverse_list(entries, fn {version, ops} ->
+      with {:ok, dumped} <- dump_ops(ops), do: {:ok, [version, dumped]}
     end)
   end
 
-  defp dump_ops(ops) when is_list(ops) do
-    Enum.reduce_while(ops, {:ok, []}, fn op, {:ok, acc} ->
-      case PickleOp.dump(op) do
-        {:ok, dumped} -> {:cont, {:ok, [dumped | acc]}}
-        {:error, _} = err -> {:halt, err}
-      end
-    end)
-    |> then(fn
-      {:ok, acc} -> {:ok, Enum.reverse(acc)}
-      err -> err
-    end)
-  end
+  defp dump_ops(ops) when is_list(ops), do: traverse_list(ops, &PickleOp.dump/1)
 
   # log 条目 [version, [op_dump, ...]] → {version, ops}
-  defp load_log(entries) do
-    Enum.reduce_while(entries, {:ok, []}, fn entry, {:ok, acc} ->
-      case load_entry(entry) do
-        {:ok, loaded} -> {:cont, {:ok, [loaded | acc]}}
-        {:error, _} = err -> {:halt, err}
-      end
-    end)
-    |> then(fn
-      {:ok, acc} -> {:ok, Enum.reverse(acc)}
-      err -> err
-    end)
-  end
+  defp load_log(entries), do: traverse_list(entries, &load_entry/1)
 
   defp load_entry([version, ops]) when is_integer(version) and is_list(ops) do
-    Enum.reduce_while(ops, {:ok, []}, fn op_dump, {:ok, acc} ->
-      case PickleOp.load(op_dump) do
-        {:ok, op} -> {:cont, {:ok, [op | acc]}}
-        {:error, _} = err -> {:halt, err}
-      end
-    end)
-    |> then(fn
-      {:ok, acc} -> {:ok, {version, Enum.reverse(acc)}}
-      err -> err
-    end)
+    with {:ok, ops} <- traverse_list(ops, &PickleOp.load/1), do: {:ok, {version, ops}}
   end
 
   defp load_entry(other), do: {:error, {:invalid_log_entry_dump, other}}

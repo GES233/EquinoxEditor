@@ -54,4 +54,21 @@ defmodule Coconut.Pickle do
     do: true
 
   def pickle_conform?(_term), do: false
+
+  @doc false
+  @spec traverse_list(list(), (term() -> {:ok, term()} | {:error, term()})) ::
+          {:ok, list()} | {:error, term()}
+  def traverse_list(items, fun) when is_list(items) and is_function(fun, 1) do
+    items
+    |> Enum.reduce_while({:ok, []}, fn item, {:ok, acc} ->
+      case fun.(item) do
+        {:ok, value} -> {:cont, {:ok, [value | acc]}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, acc} -> {:ok, Enum.reverse(acc)}
+      error -> error
+    end
+  end
 end

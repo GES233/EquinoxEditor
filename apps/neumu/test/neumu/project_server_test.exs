@@ -1,29 +1,17 @@
 defmodule Neumu.ProjectServerTest do
   use ExUnit.Case, async: false
 
+  import Neumu.TestSupport, only: [blocking_renderer: 1, close_on_exit: 1]
+
   alias Neumu.ProjectStub
 
   setup do
     project_id = "project-#{System.unique_integer([:positive])}"
 
     {:ok, _pid} = Neumu.open_project(project_id, ProjectStub.multi_track(project_id))
-
-    on_exit(fn ->
-      if Neumu.ProjectServer.whereis(project_id), do: Neumu.close_project(project_id)
-    end)
+    close_on_exit(project_id)
 
     %{project_id: project_id}
-  end
-
-  # 阻塞式 renderer：报告自身 pid 并等待测试进程放行。
-  defp blocking_renderer(test_pid) do
-    fn _multi_track ->
-      send(test_pid, {:render_started, self()})
-
-      receive do
-        :release_render -> {:ok, ProjectStub.mix_artifact()}
-      end
-    end
   end
 
   test "工程打开后按 project_id 定位，关闭后查询返回 tagged error", %{project_id: id} do

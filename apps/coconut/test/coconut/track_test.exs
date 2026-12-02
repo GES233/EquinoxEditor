@@ -2,21 +2,12 @@ defmodule Coconut.TrackTest do
   use ExUnit.Case, async: true
 
   alias Coconut.Edit.{Operation, Track, Workspace}
-  alias Coconut.Util.ID
+  alias Coconut.Scenario
 
   @track "vocal"
 
   setup do
-    {:ok, track} = Track.new(%{id: @track, module: Track.Vocal})
-
-    {:ok, ws} =
-      Workspace.new(%{
-        id: ID.generate_id("WSpc_"),
-        edit_version: 0,
-        tracks: %{@track => track}
-      })
-
-    {:ok, ws: ws}
+    {:ok, ws: Scenario.base_workspace()}
   end
 
   test "metadata/extras 只接受 conform plain map，默认空 map" do
@@ -44,24 +35,17 @@ defmodule Coconut.TrackTest do
     ws
   end
 
+  defp insert_notes(ws) do
+    ws
+    |> Scenario.insert_note("n1", :head, {0, 480}, %{pitch: 60})
+    |> Scenario.insert_note("n2", "n1", {480, 960}, %{pitch: 62})
+  end
+
   describe "truncate/2" do
     test "cuts the op log and old span snapshots, keeps the baseline", %{ws: ws} do
       ws =
         ws
-        |> apply_request(%Coconut.Edit.Operations.InsertNote{
-          track_id: @track,
-          note_id: "n1",
-          after_id: :head,
-          span: {0, 480},
-          attrs: %{pitch: 60}
-        })
-        |> apply_request(%Coconut.Edit.Operations.InsertNote{
-          track_id: @track,
-          note_id: "n2",
-          after_id: "n1",
-          span: {480, 960},
-          attrs: %{pitch: 62}
-        })
+        |> insert_notes()
         |> apply_request(%Coconut.Edit.Operations.DragNote{
           track_id: @track,
           note_id: "n1",
@@ -92,20 +76,7 @@ defmodule Coconut.TrackTest do
     test "a Move-only tail still has a span baseline after truncation", %{ws: ws} do
       ws =
         ws
-        |> apply_request(%Coconut.Edit.Operations.InsertNote{
-          track_id: @track,
-          note_id: "n1",
-          after_id: :head,
-          span: {0, 480},
-          attrs: %{pitch: 60}
-        })
-        |> apply_request(%Coconut.Edit.Operations.InsertNote{
-          track_id: @track,
-          note_id: "n2",
-          after_id: "n1",
-          span: {480, 960},
-          attrs: %{pitch: 62}
-        })
+        |> insert_notes()
         |> apply_request(%Coconut.Edit.Operations.MoveNote{
           track_id: @track,
           note_id: "n2",

@@ -7,41 +7,16 @@ defmodule Neumu.ScoreGesturesTest do
 
   use ExUnit.Case, async: false
 
+  import Neumu.TestSupport
+
   @moduletag tmp_dir: true
 
-  alias Neumu.ProjectStub
   alias Neumu.ProjectStub.PhonemesClient
 
   # 默认工程："lead" 与 "harmony" 两条 fixture 声库人声轨
   # （pin 0 = 空工程，pin 1 = lead，pin 2 = harmony）。
   setup %{tmp_dir: tmp_dir} do
-    {registry, stock} = ProjectStub.stock_registry(tmp_dir)
-    project_id = "project-#{System.unique_integer([:positive])}"
-
-    {:ok, _pid} =
-      Neumu.create_project(project_id, ProjectStub.open_opts(registry, tmp_dir, PhonemesClient))
-
-    {:ok, 1} = Neumu.add_track(project_id, "lead", stock.id)
-    {:ok, 2} = Neumu.add_track(project_id, "harmony", stock.id)
-
-    on_exit(fn ->
-      if Neumu.ProjectServer.whereis(project_id), do: Neumu.close_project(project_id)
-    end)
-
-    %{project_id: project_id}
-  end
-
-  defp track(snapshot, track_id), do: Enum.find(snapshot.tracks, &(&1.id == track_id))
-
-  defp notes!(project_id, track_id),
-    do: project_id |> snapshot!() |> track(track_id) |> Map.fetch!(:notes)
-
-  defp pins!(project_id, track_id),
-    do: project_id |> snapshot!() |> track(track_id) |> Map.fetch!(:pins)
-
-  defp snapshot!(project_id) do
-    {:ok, snapshot} = Neumu.snapshot(project_id)
-    snapshot
+    fixture_project(tmp_dir, client: PhonemesClient, tracks: ["lead", "harmony"])
   end
 
   defp insert_note(project_id, track_id, note_id, after_id, span, lyric) do

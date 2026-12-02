@@ -664,17 +664,7 @@ defmodule Neume.Editor do
            replace_context(editor, track, patch, sequences),
          :ok <- semantics.expressible?(context, patch.anchor, descriptor, new_payload),
          {:ok, fresh_base} <- semantics.base(context, patch.anchor, descriptor, new_payload),
-         {:ok, resigned} <- Tamale.Patch.new(fresh_base, new_payload),
-         {:ok, replacement} <-
-           Patch.new(%{
-             track_id: patch.track_id,
-             channel: patch.channel,
-             anchor: %Tamale.Anchor.Ordinal{
-               refs: patch.anchor.refs,
-               at_version: track.space.version
-             },
-             tamale_patch: resigned
-           }),
+         {:ok, replacement} <- resign_patch(track, patch, fresh_base, new_payload),
          {:ok, session} <-
            Coconut.run(
              editor.session,
@@ -716,6 +706,20 @@ defmodule Neume.Editor do
       :ok
     else
       {:error, {:pin_schema_downgrade, old_descriptor.payload_schema, descriptor.payload_schema}}
+    end
+  end
+
+  defp resign_patch(track, patch, base, payload) do
+    with {:ok, resigned} <- Tamale.Patch.new(base, payload) do
+      Patch.new(%{
+        track_id: patch.track_id,
+        channel: patch.channel,
+        anchor: %Tamale.Anchor.Ordinal{
+          refs: patch.anchor.refs,
+          at_version: track.space.version
+        },
+        tamale_patch: resigned
+      })
     end
   end
 
@@ -1037,17 +1041,7 @@ defmodule Neume.Editor do
                ),
              {:ok, fresh_base} <-
                semantics.base(context, patch.anchor, descriptor, effective_payload),
-             {:ok, resigned} <- Tamale.Patch.new(fresh_base, effective_payload),
-             {:ok, replacement} <-
-               Patch.new(%{
-                 track_id: patch.track_id,
-                 channel: patch.channel,
-                 anchor: %Tamale.Anchor.Ordinal{
-                   refs: patch.anchor.refs,
-                   at_version: track.space.version
-                 },
-                 tamale_patch: resigned
-               }) do
+             {:ok, replacement} <- resign_patch(track, patch, fresh_base, effective_payload) do
           entry = {patch.track_id, patch.id, :rebased}
 
           result =

@@ -77,27 +77,8 @@ defmodule NeumeOpuDs.Pipeline do
         "voicing" => Keyword.get(opts, :voicing, 1.0)
       }
 
-      graph =
-        Flowgraph.new_flowchart()
-        |> Flowgraph.add_step(Steps.ScorePlan,
-          opts: [track_id: track_id, globals: globals, frame_rate: manifest.timing.frame_rate]
-        )
-        |> Flowgraph.add_step(Steps.Analysis,
-          opts: [client: client, worker_config: worker_config]
-        )
-        |> Flowgraph.add_step(Steps.Synthesis,
-          opts: [
-            client: client,
-            worker_config: worker_config,
-            output_dir: output_dir
-          ]
-        )
-        |> Flowgraph.connect({:score_plan, :plan}, {:analysis, :plan})
-        |> Flowgraph.connect({:score_plan, :plan}, {:diffsinger, :plan})
-        |> Flowgraph.connect({:analysis, :probe}, {:diffsinger, :probe})
-
       # 同一 cluster 内 Oi 不分 stage，checkpoint 无法停在 Synthesis 前；
-      # analyze 闭环用独立的 Analysis-only 图。
+      # analyze 闭环用独立的 Analysis-only 图，完整图在其上追加 Synthesis。
       analysis_graph =
         Flowgraph.new_flowchart()
         |> Flowgraph.add_step(Steps.ScorePlan,
@@ -107,6 +88,18 @@ defmodule NeumeOpuDs.Pipeline do
           opts: [client: client, worker_config: worker_config]
         )
         |> Flowgraph.connect({:score_plan, :plan}, {:analysis, :plan})
+
+      graph =
+        analysis_graph
+        |> Flowgraph.add_step(Steps.Synthesis,
+          opts: [
+            client: client,
+            worker_config: worker_config,
+            output_dir: output_dir
+          ]
+        )
+        |> Flowgraph.connect({:score_plan, :plan}, {:diffsinger, :plan})
+        |> Flowgraph.connect({:analysis, :probe}, {:diffsinger, :probe})
 
       synthesis_graph =
         Flowgraph.new_flowchart()

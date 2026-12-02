@@ -18,6 +18,20 @@ defmodule Coconut.TempoTest do
     {:ok, ws: ws}
   end
 
+  defp insert_tempo(ws, id, after_id, span, bpm) do
+    req = %Coconut.Edit.Operations.InsertNote{
+      track_id: "global:tempo",
+      note_id: id,
+      after_id: after_id,
+      span: span,
+      attrs: %{bpm: bpm}
+    }
+
+    {:ok, ops, changes} = Operation.lower(req, ws, %Operation.Config{})
+    {:ok, ws} = Workspace.apply_batch(ws, "global:tempo", ws.edit_version, ops, changes)
+    ws
+  end
+
   describe "tempo insert" do
     test "inserts tempo event into the tempo track", %{ws: ws} do
       {:ok, ops, changes} =
@@ -44,35 +58,9 @@ defmodule Coconut.TempoTest do
     end
 
     test "second tempo event inserted after first", %{ws: ws} do
-      {:ok, ops, changes} =
-        Operation.lower(
-          %Coconut.Edit.Operations.InsertNote{
-            track_id: "global:tempo",
-            note_id: "t0",
-            after_id: :head,
-            span: {0, 1920},
-            attrs: %{bpm: 120}
-          },
-          ws,
-          %Operation.Config{}
-        )
+      ws = insert_tempo(ws, "t0", :head, {0, 1920}, 120)
 
-      {:ok, ws} = Workspace.apply_batch(ws, "global:tempo", 0, ops, changes)
-
-      {:ok, ops2, changes2} =
-        Operation.lower(
-          %Coconut.Edit.Operations.InsertNote{
-            track_id: "global:tempo",
-            note_id: "t1",
-            after_id: "t0",
-            span: {1920, 3840},
-            attrs: %{bpm: 140}
-          },
-          ws,
-          %Operation.Config{}
-        )
-
-      {:ok, ws} = Workspace.apply_batch(ws, "global:tempo", 1, ops2, changes2)
+      ws = insert_tempo(ws, "t1", "t0", {1920, 3840}, 140)
 
       assert ws.globals["global:tempo"].space.ids == ["t0", "t1"]
       assert ws.globals["global:tempo"].spans_by_version[2]["t0"] == {0, 1920}
@@ -82,20 +70,7 @@ defmodule Coconut.TempoTest do
 
   describe "tempo delete" do
     test "rejects delete of first tempo event", %{ws: ws} do
-      {:ok, ops, changes} =
-        Operation.lower(
-          %Coconut.Edit.Operations.InsertNote{
-            track_id: "global:tempo",
-            note_id: "t0",
-            after_id: :head,
-            span: {0, 1920},
-            attrs: %{bpm: 120}
-          },
-          ws,
-          %Operation.Config{}
-        )
-
-      {:ok, ws} = Workspace.apply_batch(ws, "global:tempo", 0, ops, changes)
+      ws = insert_tempo(ws, "t0", :head, {0, 1920}, 120)
 
       assert {:error, {:tempo_first_protected, "t0"}} =
                Operation.validate(
@@ -105,35 +80,9 @@ defmodule Coconut.TempoTest do
     end
 
     test "allows delete of non-first tempo event", %{ws: ws} do
-      {:ok, ops, ch} =
-        Operation.lower(
-          %Coconut.Edit.Operations.InsertNote{
-            track_id: "global:tempo",
-            note_id: "t0",
-            after_id: :head,
-            span: {0, 1920},
-            attrs: %{bpm: 120}
-          },
-          ws,
-          %Operation.Config{}
-        )
+      ws = insert_tempo(ws, "t0", :head, {0, 1920}, 120)
 
-      {:ok, ws} = Workspace.apply_batch(ws, "global:tempo", 0, ops, ch)
-
-      {:ok, ops2, ch2} =
-        Operation.lower(
-          %Coconut.Edit.Operations.InsertNote{
-            track_id: "global:tempo",
-            note_id: "t1",
-            after_id: "t0",
-            span: {1920, 3840},
-            attrs: %{bpm: 140}
-          },
-          ws,
-          %Operation.Config{}
-        )
-
-      {:ok, ws} = Workspace.apply_batch(ws, "global:tempo", 1, ops2, ch2)
+      ws = insert_tempo(ws, "t1", "t0", {1920, 3840}, 140)
 
       assert :ok =
                Operation.validate(
@@ -145,20 +94,7 @@ defmodule Coconut.TempoTest do
 
   describe "tempo transport" do
     test "transports patches on tempo track (warp is identity)", %{ws: ws} do
-      {:ok, ops, changes} =
-        Operation.lower(
-          %Coconut.Edit.Operations.InsertNote{
-            track_id: "global:tempo",
-            note_id: "t0",
-            after_id: :head,
-            span: {0, 1920},
-            attrs: %{bpm: 120}
-          },
-          ws,
-          %Operation.Config{}
-        )
-
-      {:ok, ws} = Workspace.apply_batch(ws, "global:tempo", 0, ops, changes)
+      ws = insert_tempo(ws, "t0", :head, {0, 1920}, 120)
 
       {:ok, cp} =
         Coconut.Edit.Patch.new(%{
@@ -175,20 +111,7 @@ defmodule Coconut.TempoTest do
     end
 
     test "metric anchor on tempo track always gets identity warp", %{ws: ws} do
-      {:ok, ops, changes} =
-        Operation.lower(
-          %Coconut.Edit.Operations.InsertNote{
-            track_id: "global:tempo",
-            note_id: "t0",
-            after_id: :head,
-            span: {0, 1920},
-            attrs: %{bpm: 120}
-          },
-          ws,
-          %Operation.Config{}
-        )
-
-      {:ok, ws} = Workspace.apply_batch(ws, "global:tempo", 0, ops, changes)
+      ws = insert_tempo(ws, "t0", :head, {0, 1920}, 120)
 
       {:ok, cp} =
         Coconut.Edit.Patch.new(%{
@@ -210,20 +133,7 @@ defmodule Coconut.TempoTest do
 
   describe "tempo_map" do
     test "builds from default single tempo event", %{ws: ws} do
-      {:ok, ops, ch} =
-        Operation.lower(
-          %Coconut.Edit.Operations.InsertNote{
-            track_id: "global:tempo",
-            note_id: "t0",
-            after_id: :head,
-            span: {0, 9600},
-            attrs: %{bpm: 120}
-          },
-          ws,
-          %Operation.Config{}
-        )
-
-      {:ok, ws} = Workspace.apply_batch(ws, "global:tempo", 0, ops, ch)
+      ws = insert_tempo(ws, "t0", :head, {0, 9600}, 120)
 
       {:ok, tm} = Workspace.tempo_map(ws)
       # At tick 0, seconds should be 0
@@ -233,35 +143,9 @@ defmodule Coconut.TempoTest do
     end
 
     test "handles multiple tempo changes", %{ws: ws} do
-      {:ok, ops, ch} =
-        Operation.lower(
-          %Coconut.Edit.Operations.InsertNote{
-            track_id: "global:tempo",
-            note_id: "t0",
-            after_id: :head,
-            span: {0, 1920},
-            attrs: %{bpm: 120}
-          },
-          ws,
-          %Operation.Config{}
-        )
+      ws = insert_tempo(ws, "t0", :head, {0, 1920}, 120)
 
-      {:ok, ws} = Workspace.apply_batch(ws, "global:tempo", 0, ops, ch)
-
-      {:ok, ops2, ch2} =
-        Operation.lower(
-          %Coconut.Edit.Operations.InsertNote{
-            track_id: "global:tempo",
-            note_id: "t1",
-            after_id: "t0",
-            span: {1920, 3840},
-            attrs: %{bpm: 60}
-          },
-          ws,
-          %Operation.Config{}
-        )
-
-      {:ok, ws} = Workspace.apply_batch(ws, "global:tempo", 1, ops2, ch2)
+      ws = insert_tempo(ws, "t1", "t0", {1920, 3840}, 60)
 
       {:ok, tm} = Workspace.tempo_map(ws)
       # First section: 1920 ticks at 120 BPM = 1920/(120*480/60) = 2.0 sec
@@ -272,20 +156,7 @@ defmodule Coconut.TempoTest do
     end
 
     test "round-trip: sec_to_tick then tick_to_sec", %{ws: ws} do
-      {:ok, ops, ch} =
-        Operation.lower(
-          %Coconut.Edit.Operations.InsertNote{
-            track_id: "global:tempo",
-            note_id: "t0",
-            after_id: :head,
-            span: {0, 9600},
-            attrs: %{bpm: 120}
-          },
-          ws,
-          %Operation.Config{}
-        )
-
-      {:ok, ws} = Workspace.apply_batch(ws, "global:tempo", 0, ops, ch)
+      ws = insert_tempo(ws, "t0", :head, {0, 9600}, 120)
 
       {:ok, tm} = Workspace.tempo_map(ws)
       tick = Score.TempoMap.sec_to_tick(tm, 3.5)
@@ -301,21 +172,7 @@ defmodule Coconut.TempoTest do
           {"t2", "t1", {3840, 5760}, 140}
         ]
         |> Enum.reduce(ws, fn {id, after_id, span, bpm}, ws ->
-          {:ok, ops, ch} =
-            Operation.lower(
-              %Coconut.Edit.Operations.InsertNote{
-                track_id: "global:tempo",
-                note_id: id,
-                after_id: after_id,
-                span: span,
-                attrs: %{bpm: bpm}
-              },
-              ws,
-              %Operation.Config{}
-            )
-
-          {:ok, ws} = Workspace.apply_batch(ws, "global:tempo", ws.edit_version, ops, ch)
-          ws
+          insert_tempo(ws, id, after_id, span, bpm)
         end)
 
       # Move permutes ids but leaves spans untouched.
@@ -340,20 +197,7 @@ defmodule Coconut.TempoTest do
     end
 
     test "slice returns [] for zero-width ranges", %{ws: ws} do
-      {:ok, ops, ch} =
-        Operation.lower(
-          %Coconut.Edit.Operations.InsertNote{
-            track_id: "global:tempo",
-            note_id: "t0",
-            after_id: :head,
-            span: {0, 9600},
-            attrs: %{bpm: 120}
-          },
-          ws,
-          %Operation.Config{}
-        )
-
-      {:ok, ws} = Workspace.apply_batch(ws, "global:tempo", 0, ops, ch)
+      ws = insert_tempo(ws, "t0", :head, {0, 9600}, 120)
 
       {:ok, tm} = Workspace.tempo_map(ws)
       assert Score.TempoMap.slice(tm, 100, 100) == []
@@ -368,21 +212,7 @@ defmodule Coconut.TempoTest do
           {"t1", "t0", {1920, 3840}, 60}
         ]
         |> Enum.reduce(ws, fn {id, after_id, span, bpm}, ws ->
-          {:ok, ops, ch} =
-            Operation.lower(
-              %Coconut.Edit.Operations.InsertNote{
-                track_id: "global:tempo",
-                note_id: id,
-                after_id: after_id,
-                span: span,
-                attrs: %{bpm: bpm}
-              },
-              ws,
-              %Operation.Config{}
-            )
-
-          {:ok, ws} = Workspace.apply_batch(ws, "global:tempo", ws.edit_version, ops, ch)
-          ws
+          insert_tempo(ws, id, after_id, span, bpm)
         end)
 
       {:ok, ws: ws}

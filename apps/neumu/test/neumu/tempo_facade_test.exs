@@ -7,25 +7,15 @@ defmodule Neumu.TempoFacadeTest do
 
   use ExUnit.Case, async: false
 
+  import Neumu.TestSupport, only: [close_on_exit: 1, fixture_project: 2]
+
   @moduletag tmp_dir: true
 
   alias Neumu.ProjectStub
   alias Neumu.ProjectStub.PhonemesClient
 
   setup %{tmp_dir: tmp_dir} do
-    {registry, stock} = ProjectStub.stock_registry(tmp_dir)
-    project_id = "project-#{System.unique_integer([:positive])}"
-
-    {:ok, _pid} =
-      Neumu.create_project(project_id, ProjectStub.open_opts(registry, tmp_dir, PhonemesClient))
-
-    {:ok, 1} = Neumu.add_track(project_id, "lead", stock.id)
-
-    on_exit(fn ->
-      if Neumu.ProjectServer.whereis(project_id), do: Neumu.close_project(project_id)
-    end)
-
-    %{project_id: project_id}
+    fixture_project(tmp_dir, client: PhonemesClient, tracks: ["lead"])
   end
 
   defp steps(id) do
@@ -116,9 +106,7 @@ defmodule Neumu.TempoFacadeTest do
                ProjectStub.open_opts(registry, tmp_dir, PhonemesClient)
              )
 
-    on_exit(fn ->
-      if Neumu.ProjectServer.whereis(reopened), do: Neumu.close_project(reopened)
-    end)
+    close_on_exit(reopened)
 
     assert [{"t0", 0, 60_000}, {"t1", 960, 90_000}] = steps(reopened)
     assert {:ok, 2.0} = Neumu.region_duration_sec(reopened, 0, 960)

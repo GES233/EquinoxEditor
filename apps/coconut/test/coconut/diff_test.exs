@@ -1,24 +1,15 @@
 defmodule Coconut.Edit.DiffTest do
   use ExUnit.Case, async: true
 
-  alias Coconut.Edit.{Diff, Operation, Patch, Track, Workspace}
-  alias Coconut.Edit.Operations.{CoreComponents, InsertNote}
+  alias Coconut.Edit.{Diff, Patch, Track, Workspace}
+  alias Coconut.Edit.Operations.CoreComponents
+  alias Coconut.Scenario
   alias Coconut.Score.Note
-  alias Coconut.Util.ID
 
   @track "vocal"
 
   setup do
-    {:ok, track} = Track.new(%{id: @track, module: Track.Vocal})
-
-    {:ok, ws} =
-      Workspace.new(%{
-        id: ID.generate_id("WSpc_"),
-        edit_version: 0,
-        tracks: %{@track => track}
-      })
-
-    {:ok, ws: ws}
+    {:ok, ws: Scenario.base_workspace()}
   end
 
   defp insert(ws, id, span, attrs) do
@@ -28,11 +19,7 @@ defmodule Coconut.Edit.DiffTest do
         ids -> List.last(ids)
       end
 
-    req = %InsertNote{track_id: @track, note_id: id, after_id: after_id, span: span, attrs: attrs}
-    :ok = Operation.validate(req, ws)
-    {:ok, ops, changes} = Operation.lower(req, ws, %Operation.Config{})
-    {:ok, ws} = Workspace.apply_batch(ws, @track, ws.edit_version, ops, changes)
-    ws
+    Scenario.insert_note(ws, id, after_id, span, attrs)
   end
 
   defp track(ws) do

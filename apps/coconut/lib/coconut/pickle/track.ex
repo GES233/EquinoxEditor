@@ -201,52 +201,30 @@ defmodule Coconut.Pickle.Track do
 
   # ---- patches / dead_patches ----
 
-  defp dump_patches(patches) when is_list(patches) do
-    Enum.reduce_while(patches, {:ok, []}, fn patch, {:ok, acc} ->
-      case Patch.dump(patch) do
-        {:ok, dumped} -> {:cont, {:ok, [dumped | acc]}}
-        {:error, _} = err -> {:halt, err}
-      end
-    end)
-    |> reverse_result()
-  end
-
-  defp load_patches(patches) when is_list(patches) do
-    Enum.reduce_while(patches, {:ok, []}, fn dumped, {:ok, acc} ->
-      case Patch.load(dumped) do
-        {:ok, patch} -> {:cont, {:ok, [patch | acc]}}
-        {:error, _} = err -> {:halt, err}
-      end
-    end)
-    |> reverse_result()
-  end
-
+  defp dump_patches(patches) when is_list(patches), do: traverse_list(patches, &Patch.dump/1)
+  defp load_patches(patches) when is_list(patches), do: traverse_list(patches, &Patch.load/1)
   defp load_patches(other), do: {:error, {:invalid_patches_dump, other}}
 
   defp dump_dead(dead) when is_list(dead) do
-    Enum.reduce_while(dead, {:ok, []}, fn {patch, reason}, {:ok, acc} ->
+    traverse_list(dead, fn {patch, reason} ->
       with {:ok, dumped} <- Patch.dump(patch),
            :ok <- check_conform_reason(reason) do
-        {:cont, {:ok, [[dumped, reason] | acc]}}
-      else
-        {:error, _} = err -> {:halt, err}
+        {:ok, [dumped, reason]}
       end
     end)
-    |> reverse_result()
   end
 
   defp load_dead(dead) when is_list(dead) do
-    Enum.reduce_while(dead, {:ok, []}, fn entry, {:ok, acc} ->
+    traverse_list(dead, fn entry ->
       with [dumped, reason] <- entry,
            {:ok, patch} <- Patch.load(dumped),
            :ok <- check_conform_reason(reason) do
-        {:cont, {:ok, [{patch, reason} | acc]}}
+        {:ok, {patch, reason}}
       else
-        {:error, _} = err -> {:halt, err}
-        other -> {:halt, {:error, {:invalid_dead_patch_dump, other}}}
+        {:error, _} = error -> error
+        other -> {:error, {:invalid_dead_patch_dump, other}}
       end
     end)
-    |> reverse_result()
   end
 
   defp load_dead(other), do: {:error, {:invalid_dead_patches_dump, other}}
@@ -266,7 +244,4 @@ defmodule Coconut.Pickle.Track do
   defp check_conform_reason(reason) do
     if pickle_conform?(reason), do: :ok, else: {:error, {:non_conform_dead_reason, reason}}
   end
-
-  defp reverse_result({:ok, acc}), do: {:ok, Enum.reverse(acc)}
-  defp reverse_result(err), do: err
 end
