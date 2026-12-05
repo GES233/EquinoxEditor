@@ -11,3 +11,5 @@ import NeumeCore.WarpProvider
 import NeumeCore.EvalLaws
 import NeumeCore.TempoWarpLaws
 import NeumeCore.SpaceLaws
+import NeumeCore.History
+import NeumeCore.HistoryLaws
