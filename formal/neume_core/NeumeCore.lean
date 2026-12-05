@@ -17,3 +17,5 @@ import NeumeCore.Track
 import NeumeCore.Workspace
 import NeumeCore.Command
 import NeumeCore.WorkspaceLaws
+import NeumeCore.Resolve
+import NeumeCore.ResolveLaws

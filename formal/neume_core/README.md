@@ -3,11 +3,12 @@
 这是 Neume 语言无关语义内核的 Lean 4 参考实现。目标是让另一个 Agent **只读 Lean
 源码**即可复现确定性的编辑语义，而不是翻译整个 Equinox，也不要求逐比特复刻 Elixir。
 
-当前已完成三层纯函数核心及其机器检查证明：
+当前已完成四层纯函数核心及其机器检查证明（**Tamale + Coconut 全层闭合**）：
 
 1. **Tamale 时间与身份内核**：`Coord / Warp / Op / Space / Anchor / Transport` 及其一般代数、求值、区间覆盖与永久墓碑/日志良构定理；
 2. **Coconut WarpProvider**：非 ripple `:tick` / 原生 `:frame` 构造器，以及跨坐标系 `tempoWarp` / `tempoShift` / `frameOverTick`（`W_frame = T_new ∘ W_tick ∘ T_old⁻¹`）与原像覆盖界证明；
-3. **Coconut 编辑聚合与分支历史**：泛型分支 `History`（Vim `g-`/`g+` 游标、分叉与周期 checkpoint、年龄窗口 `squash`、`restore`）与 `Track / Workspace / Command`（双命名空间、写时 transport、Tempo Echo、11 种命令重放幂等并端到端接入 `History`）。
+3. **Coconut 编辑聚合与分支历史**：泛型分支 `History`（Vim `g-`/`g+` 游标、分叉与周期 checkpoint、年龄窗口 `squash`、`restore`）与 `Track / Workspace / Command`（双命名空间、写时 transport、Tempo Echo、11 种命令重放幂等并端到端接入 `History`）；
+4. **Coconut 渲染检查与端口折叠（Resolve）**：引擎无关的两阶段检查 `runCheck`（Transport → 静态 `projection`/`baseDigest` 零容忍比对或 `:probe` 阶段豁免）、无短路全量错误聚合、单条一票否决、端口折叠（`Nodup` + 后写覆盖前写）以及写时/检查时传输幂等性。
 
 整个工程**零外部 Lean 依赖**（无 Mathlib），全部核心定理经 `#print axioms` 核验仅依赖 Lean 标准公理 `[propext, Classical.choice, Quot.sound]`，无 `sorry` / `admit` / 自定义 `axiom`。
 
@@ -20,12 +21,13 @@ lake build
 lake exe neume_core
 ```
 
-可执行程序运行 **260 项检查**：
+可执行程序运行 **282 项检查**：
 - **46 项** Coord / Warp 检查（`Main.lean`）；
 - **95 项** Op / Space / Anchor / Transport 时间运输检查（`TemporalChecks.lean`）；
 - **42 项** Coconut WarpProvider 与跨坐标系 Tempo 复合检查（`WarpProviderChecks.lean`）；
 - **44 项** 泛型分支 History（含多 frontier `squash`、8 类畸形 `restore` 拦截与 100 步压力回路）检查（`HistoryChecks.lean`）；
-- **33 项** Track / Workspace / Command 与 `History Workspace Command` 端到端闭环检查（`WorkspaceChecks.lean`）。
+- **33 项** Track / Workspace / Command 与 `History Workspace Command` 端到端闭环检查（`WorkspaceChecks.lean`）；
+- **22 项** Coconut Render Resolve 两阶段检查、无短路聚合、`:probe` 豁免、fanout/覆盖折叠与传输幂等检查（`ResolveChecks.lean`）。
 
 任何 fixture 构造或语义比较失败都会以非零退出码报告期望值与实际值。
 
@@ -33,7 +35,7 @@ lake exe neume_core
 
 ## 模块与定理总览
 
-当前共 **25 个 `.lean` 文件**（约 12,400 行），包含 **173 条公开定理**（含私有辅助引理共 **279 条**）：
+当前共 **28 个 `.lean` 文件**（约 13,750 行），包含 **206 条公开定理**（含私有辅助引理共 **315 条**）：
 
 ### 1. Tamale 基础内核与定理
 
@@ -61,9 +63,15 @@ lake exe neume_core
   - `Workspace.Valid` 命名空间硬隔离与全部写入口的 `editVersion` 演进律（`empty_valid`、`addTrack_valid`、`removeTrack_valid`、`renameTrack_valid`、`putTrackMetadata_valid`、`putTrackExtras_valid`、`setTimeSigs_valid`、`truncateTrack_valid`、`attachPatches_valid`、`discardPatches_valid`、`takeDeadPatches_valid`、`applyBatches_valid`）。
   - 全部 11 种命令的重放幂等定理（`Command.execute_idempotent` / `Command.executeReplay_replayConsistent` / `Command.execute_preserves_valid`），直接实例化 C1 泛型 `History`（`WorkspaceHistory.run_valid`、`undo_redo_roundtrip`、`restore_toSnapshot`）。
 
-### 4. 可执行检验入口
+### 4. Coconut 引擎无关渲染检查与端口折叠（Resolve）
 
-- [Main.lean](<Main.lean>)、[TemporalChecks.lean](<NeumeCore/TemporalChecks.lean>)、[WarpProviderChecks.lean](<NeumeCore/WarpProviderChecks.lean>)、[HistoryChecks.lean](<NeumeCore/HistoryChecks.lean>)、[WorkspaceChecks.lean](<NeumeCore/WorkspaceChecks.lean>)。
+- [Resolve.lean](<NeumeCore/Resolve.lean>) & [ResolveLaws.lean](<NeumeCore/ResolveLaws.lean>)（33 条公开定理）：
+  - 彻底引擎无关的 `ChannelSpec`（`resolveStage : static | probe`、`projection`、`target`）、四类 `CheckEntryKind`（`transport | unknownChannel | conflict | projectionFailed`）与两阶段 `runCheck`。
+  - 证明阶段一/阶段二与全流程端到端 patch 守恒律（`transportAll_conservation`、`resolveAll_conservation`、`resolve_total_conservation`）、无短路完备聚合（`resolveAll_mem_error_iff`、`resolveAll_mem_ok_iff`）、`:probe` 阶段免静态裁决（`resolveOne_probe_ok`、`resolveOne_probe_projection_irrelevant`、`resolveAll_all_probe_clean`）、一票否决等价律（`runCheck_passed_iff`、`runCheck_failed_iff`、`runCheck_single_transport_vetoes`、`runCheck_single_resolve_vetoes`）、端口折叠键唯一性与后写覆盖（`foldResolved_keys_nodup`、`foldResolved_append_last_write_wins`），以及串接 `Space.Valid`/`Workspace.Valid` 的写时/检查时传输幂等定理（`transportOne_aligned_eq_self`、`transportTrack_aligned_zero_dead`、`transportAll_aligned_zero_dead`）。
+
+### 5. 可执行检验入口
+
+- [Main.lean](<Main.lean>)、[TemporalChecks.lean](<NeumeCore/TemporalChecks.lean>)、[WarpProviderChecks.lean](<NeumeCore/WarpProviderChecks.lean>)、[HistoryChecks.lean](<NeumeCore/HistoryChecks.lean>)、[WorkspaceChecks.lean](<NeumeCore/WorkspaceChecks.lean>)、[ResolveChecks.lean](<NeumeCore/ResolveChecks.lean>)。
 
 ## 不可省略的语义
 
@@ -82,23 +90,22 @@ lake exe neume_core
 13. `History` 导航按全局 `seq` 序（Vim `g-`/`g+`），跨分叉点传送；`squash` 后窗口内可能出现多个 frontier 根，每个根（不只是 `rootSeq`）都必须持有 checkpoint 且满足 `parent < k` 无环约束。
 14. Tempo 变更后，同批已触及轨由写时 `frameOverTick` 一次性迁移，禁止被 `echoTempoTransport` 二次移动；`:frame` 域音频轨与非 `:frame` 锚原样不动。
 15. `Track.truncate` 截断 `spansByVersion` 与 `versionClock` 时必须各保留 `≤ cut` 的最新基线，确保存活日志的快照与时钟查询不变。
+16. `Resolve.runCheck` 严守无短路聚合与单条一票否决（`passed ↔ transportEntries = [] ∧ resolveEntries = []`）；`:probe` 阶段仅豁免静态 digest 比对、不豁免 Transport 锚点死亡；通过后按遍历序将 payload 折叠到端口（同端口后写覆盖前写）。
 
 `Piece`、`Warp`、`Space`、`History`、`Workspace` 均不把证明字段揉进运行时数据；原始数据可独立构造/解析，合法性谓词（`Valid`）与定理在外部分离表达。
 
 ## 边界与未覆盖范围
 
 - Lean 类型层只接受规范化数学值；浮点、动态 struct、异常和 JSON 解码不是本内核语义。
-- ID 生成在 `Workspace`/`Command` 层抽象为纯函数 `PatchIdMinter`；具体随机/UUID 编码策略由宿主实现决定。
-- 当前不包含 `Coconut.Render.Resolve` 两阶段静态 check/veto 与 channel 投影策略。
-- 当前不包含 Neume 层的 pin carrier 语义（`score_pitch_v2` / `pitch_curve_v2` / `phoneme_duration_v2`）、`RestSplit3Beats` 分窗或模型输出合并。
-- 不包含 Neumu 并发调度、Oi 图执行、音频合成、缓存实现或持久化字节格式。
+- ID 生成在 `Workspace`/`Command` 层抽象为纯函数 `PatchIdMinter`，底料摘要在 `Resolve` 层抽象为纯函数 `digest : Base → String`；具体编码策略由宿主实现决定。
+- 当前不包含 Neume 领域层的显式 melisma 分组（`Neume.Syllable`）、pin carrier 生存矩阵（`score_pitch_v2` / `pitch_curve_v2` / `phoneme_duration_v2`）、`Neume.Phonology.Ref` 或 `RestSplit3Beats` 分窗。
+- 不包含具体声库 G2P 词典、Pure-FP / ONNX 运行时、Neumu 并发调度、Oi 图执行、音频合成、缓存实现或持久化字节格式。
 - 检查是 Lean 场景及 Elixir 抽样对照，不直接读取外部 Hex 包未发布的 conformance JSON 文件。
 
 ## 下一阶段
 
-1. 补齐 `Coconut.Render.Resolve` 两阶段静态 check / 全量错误聚合 / `:probe` 阶段豁免定理（C3）。
-2. 进入 Neume 领域层：pin carrier 生存矩阵、`Neume.Phonology.Ref` 纯派生与 `RestSplit3Beats` 分窗规则。
-3. 在 [Main.lean](<Main.lean>) 增加零依赖 JSON conformance vector 导出模式，供跨语言新实现直接消费。
-4. Neumu 并发与任务取消协议另用 TLA+ 描述，不混入这个纯函数包。
+1. 进入 Neume 领域层（D 阶段）：`Neume.Syllable` melisma 分组代数、`RestSplit3Beats` 分窗局部性、`Neume.Phonology.Ref` 稳定音素引用与重定向、以及 `Pin<S>` / `Pin<Ph>` / `Pin<Co<S,Ph>>` carrier 生存矩阵。
+2. 在 [Main.lean](<Main.lean>) 增加零依赖 JSON conformance vector 导出模式，供跨语言新实现直接消费。
+3. Neumu 并发与任务取消协议另用 TLA+ 描述，不混入这个纯函数包。
 
 文章式论述与施工记录见 [ARTICLE.md](<ARTICLE.md>)。

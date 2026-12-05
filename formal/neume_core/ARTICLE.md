@@ -1,10 +1,10 @@
 # 从编辑器语义到可执行数学：Neume 内核形式化笔记
 
-> 状态：已完成 Tamale 内核、Coconut `WarpProvider`（含跨坐标系 Tempo 复合）、泛型分支 `History` 与 `Track / Workspace / Command` 聚合层的可执行实现与机器检查证明（25 个 `.lean` 文件、173 条公开定理、260 项可执行检查，0 `sorry`，零外部依赖）。后续 `Resolve` 与 Neume pin/分窗层随实现生长。
+> 状态：已完成 Tamale 与 Coconut 全层（`Coord/Warp`、`Op/Space/Anchor/Transport`、`WarpProvider` 跨坐标系 Tempo 复合、泛型分支 `History`、`Track / Workspace / Command` 聚合与引擎无关两阶段 `Resolve`）的可执行实现与机器检查证明（28 个 `.lean` 文件、206 条公开定理、282 项可执行检查，0 `sorry`，零外部依赖）。后续 Neume 领域层（melisma / 分窗 / pin carrier）随实现生长。
 
 ## 摘要
 
-Neume 的可移植性不应建立在“另一种语言也能读懂这些模块”上，而应建立在一组语言无关、可执行、可测试、可证明的语义定义上。本文记录如何从 Elixir 实现中逐层抽离出这套零依赖 Lean 4 内核——从最底层的分段坐标 `Warp` 出发，经由身份空间 `Space`、跨坐标系 `WarpProvider`，一路搭到多轨聚合 `Workspace / Command` 与分支历史 `History`，并展示形式化证明如何反过来暴露实现与直觉之间的真实边界。
+Neume 的可移植性不应建立在“另一种语言也能读懂这些模块”上，而应建立在一组语言无关、可执行、可测试、可证明的语义定义上。本文记录如何从 Elixir 实现中逐层抽离出这套零依赖 Lean 4 内核——从最底层的分段坐标 `Warp` 出发，经由身份空间 `Space`、跨坐标系 `WarpProvider`，一路搭到多轨聚合 `Workspace / Command`、分支历史 `History` 与引擎无关渲染检查 `Resolve`，并展示形式化证明如何反过来暴露实现与直觉之间的真实边界。
 
 ## 1. 为什么从 Warp 开始
 
@@ -50,7 +50,7 @@ Warp 足够小，却包含编辑器内核的典型困难：部分性、复合、
 
 另一处测试也反过来校正了书写测试的人：一组两段 Warp 的复合定义域是 `[1,2]`，像为 `[10,14]`，最初把内点 `3/2` 的像 `12` 误写成区间起点像，运行后即刻暴露。
 
-这个偏差说明：把代码写成数学记号并不会自动得到正确语义。随着模块向上生长，可执行场景矩阵从最初 39 项扩展到 141 项，再到目前的 **260 项**（Coord/Warp 46 + Temporal 95 + WarpProvider 42 + History 44 + Workspace/Command 33）。它们作为 Lean 规范的一部分，与 Elixir 语义逐段对照；未来需要跨语言自动差分时，可直接从同一套 Lean 入口导出 JSON conformance vectors。
+这个偏差说明：把代码写成数学记号并不会自动得到正确语义。随着模块向上生长，可执行场景矩阵从最初 39 项扩展到 141 项、260 项，再到目前的 **282 项**（Coord/Warp 46 + Temporal 95 + WarpProvider 42 + History 44 + Workspace/Command 33 + Resolve 22）。它们作为 Lean 规范的一部分，与 Elixir 语义逐段对照；未来需要跨语言自动差分时，可直接从同一套 Lean 入口导出 JSON conformance vectors。
 
 ## 6. Warp 代数律、求值与区间完备刻画
 
@@ -106,8 +106,18 @@ Transport 规定如何折叠 Warp，却不规定音符编辑和曲速变更如�
 
 这条定理直接满足 C1 的 `History.ReplayConsistent` 契约——不需要为 `Workspace` 重写任何一条历史树证明，[WorkspaceLaws.lean](<NeumeCore/WorkspaceLaws.lean>) 末尾直接实例化出 `WorkspaceHistory.run_valid`、`undo_redo_roundtrip` 与 `restore_toSnapshot`，实现从底层有理数 `Coord` 到顶层多轨分支 `History` 的全链路机器证明闭环。
 
-## 12. 接下来往哪里走
+## 12. 引擎无关的 Resolve 与 Coconut 全层封顶
 
-Coconut 侧仅余 `Coconut.Render.Resolve` 的两阶段静态 check/veto 聚合（体量很小，C3）。再往上就是 Neume 领域层：pin carrier 的身份底料、可表达性与 `RestSplit3Beats` 分窗，以及按需从这套已证内核导出跨语言 JSON conformance vectors。并发与取消协议仍保持边界清晰，留给 TLA+ 单独建模。
+Coconut 层的最后一块拼图是渲染前检查与端口折叠（[Resolve.lean](<NeumeCore/Resolve.lean>)、[ResolveLaws.lean](<NeumeCore/ResolveLaws.lean>)）。这一层刻意保持对上层领域完全盲视——不知道音素、声库、ONNX 或 Pure-FP，仅以多态 `ChannelSpec`（`resolveStage : static | probe`、`projection`、`target`）和抽象摘要函数 `digest : Base → String` 建模整条两阶段流水线：
+
+- **两阶段总守恒与无短路聚合**：证明 `transportAll_conservation`、`resolveAll_conservation` 与端到端总守恒 `resolve_total_conservation`——工作区全部轨道（含 globals）上的每一条存活 patch，要么顺利通过两阶段进入 `resolved`，要么化为四类可见 `CheckEntry`（`transport | unknownChannel | conflict | projectionFailed`）之一，绝不静默丢弃或提前短路；
+- **一票否决与 `:probe` 阶段豁免**：证明 `runCheck_passed_iff`（`passed ↔ transportEntries = [] ∧ resolveEntries = []`）、任意单条失败即整体否决（`runCheck_single_transport_vetoes` / `runCheck_single_resolve_vetoes`），以及 `:probe` 阶段对 `projection` 与 `digest` 完全不敏感（`resolveOne_probe_ok` / `resolveOne_probe_projection_irrelevant`），但锚点死亡仍由阶段一静态捕获；
+- **端口折叠与写时/检查时传输幂等性**：证明 `foldResolved` 产出的干预表端口键严格无重（`foldResolved_keys_nodup`）且同端口后写覆盖前写（`foldResolved_append_last_write_wins`）；并串接 `Space.Valid` 与 `Workspace.Valid` 证明了 `transportAll_aligned_zero_dead`——经写时 transport 对齐到轨道当前版本的合法锚点，在检查期再跑 `Resolve.transportAll` 必然零死亡且锚点原样不变。
+
+至此，Tamale + Coconut 的纯函数编辑与检查内核已全部闭合。
+
+## 13. 接下来往哪里走
+
+下一阶段将进入 Neume 领域层（D 阶段）：抽离纯结构契约——显式 melisma 音节分组代数（`Neume.Syllable`）、`RestSplit3Beats` 分窗局部性、`Neume.Phonology.Ref` 稳定音素引用与重定向，以及 `Pin<S>` / `Pin<Ph>` / `Pin<Co<S,Ph>>` 的生存矩阵与单调升级守卫（把具体 G2P 词典和 Pure-FP 运行时工艺留在适配器层）。之后按需在 `Main.lean` 增加跨语言 JSON conformance vector 导出；并发与取消协议仍保持边界清晰，留给 TLA+ 单独建模。
 
 最终目标始终如一：不是写一篇装饰公式的文章，而是沉淀一套能独立替换宿主语言的语义资产——Elixir 是当前原型，Lean 是可执行参考与机器证明基座，未来的跨语言生产实现则受同一组定理与场景矩阵的硬约束。
