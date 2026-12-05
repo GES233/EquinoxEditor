@@ -15,6 +15,14 @@ Equinox 是基于 Neume 内核的歌声合成编辑器。Neume 是这套编辑�
 
 项目不再依赖同级目录中的 Coconut 或 CoconutOi checkout。
 
+## 形式化参考内核
+
+[`formal/neume_core`](formal/neume_core/README.md) 是 Neume 语言无关语义内核的 Lean 4
+参考实现，当前覆盖 `Coord / Warp / Op / Space / Anchor / Transport`，包含 141 项
+可执行检查和 23 条机器检查定理。它独立于 Mix umbrella，可用
+`lake build && lake exe neume_core` 构建并运行；形式化文章与后续切片路线见同目录
+`ARTICLE.md`。
+
 ## 验证
 
 ```powershell
