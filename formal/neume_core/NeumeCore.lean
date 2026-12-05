@@ -13,3 +13,7 @@ import NeumeCore.TempoWarpLaws
 import NeumeCore.SpaceLaws
 import NeumeCore.History
 import NeumeCore.HistoryLaws
+import NeumeCore.Track
+import NeumeCore.Workspace
+import NeumeCore.Command
+import NeumeCore.WorkspaceLaws

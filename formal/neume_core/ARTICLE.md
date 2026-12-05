@@ -1,31 +1,22 @@
 # 从编辑器语义到可执行数学：Neume 内核形式化笔记
 
-> 状态：施工中的文章骨架。当前论断覆盖 `Coord / Warp / Op / Space / Anchor /
-> Transport`；后续各章随实现和定理一起生长，不预先把设计目标写成既成事实。
+> 状态：已完成 Tamale 内核、Coconut `WarpProvider`（含跨坐标系 Tempo 复合）、泛型分支 `History` 与 `Track / Workspace / Command` 聚合层的可执行实现与机器检查证明（25 个 `.lean` 文件、173 条公开定理、260 项可执行检查，0 `sorry`，零外部依赖）。后续 `Resolve` 与 Neume pin/分窗层随实现生长。
 
 ## 摘要
 
-Neume 的可移植性不应建立在“另一种语言也能读懂这些模块”上，而应建立在一组
-语言无关、可执行、可测试、可证明的语义定义上。本文以坐标 Warp 为第一个切片，
-展示如何从编辑器实现中提取这样的定义，并用对照测试发现数学直觉与真实语义之间
-的偏差。
+Neume 的可移植性不应建立在“另一种语言也能读懂这些模块”上，而应建立在一组语言无关、可执行、可测试、可证明的语义定义上。本文记录如何从 Elixir 实现中逐层抽离出这套零依赖 Lean 4 内核——从最底层的分段坐标 `Warp` 出发，经由身份空间 `Space`、跨坐标系 `WarpProvider`，一路搭到多轨聚合 `Workspace / Command` 与分支历史 `History`，并展示形式化证明如何反过来暴露实现与直觉之间的真实边界。
 
 ## 1. 为什么从 Warp 开始
 
-编辑会删除、拉伸或移动坐标区域。一个锚要跟随编辑，不能只问“元素 ID 还在吗”，
-还要问旧坐标中的支撑集在新坐标中是否有像。Tamale 把这个问题收敛为精确有理数
-上的分段单调偏映射。
+编辑会删除、拉伸或移动坐标区域。一个锚要跟随编辑，不能只问“元素 ID 还在吗”，还要问旧坐标中的支撑集在新坐标中是否有像。Tamale 把这个问题收敛为精确有理数上的分段单调偏映射。
 
-Warp 足够小，却包含编辑器内核的典型困难：部分性、复合、边界、显式丢失，以及
-实现约定与通常数学记号并不完全相同。因此它比直接从 History 或 pin 开始更适合
-验证形式化路线。
+Warp 足够小，却包含编辑器内核的典型困难：部分性、复合、边界、显式丢失，以及实现约定与通常数学记号并不完全相同。因此它比直接从 History 或 pin 开始更适合验证形式化路线。
 
 ## 2. 值与运算
 
-坐标定义为 Lean `Rat`，其表示自动满足约分和正分母。一个 `Piece` 包含旧区间和
-新区间的四个端点；合法性 `Valid` 要求两个区间都严格递增。
+坐标定义为 Lean `Rat`，其表示自动满足约分和正分母。一个 `Piece` 包含旧区间和新区间的四个端点；合法性 `Valid` 要求两个区间都严格递增。
 
-当前可执行定义包括：
+基础可执行定义包括：
 
 - `Piece.eval` / `evalInverse`：段内插值与反解；
 - `Warp.evalAt`：点传输；
@@ -38,88 +29,85 @@ Warp 足够小，却包含编辑器内核的典型困难：部分性、复合、
 
 ## 3. 普通函数复合为什么不够
 
-设内层把 `[0,1]` 恒等映到 `[0,1]`，外层把 `[1,2]` 映到 `[10,20]`。普通点式
-复合仍在 `1` 处有定义，值为 `10`；Tamale 的 `compose` 却返回空 Warp。
+设内层把 `[0,1]` 恒等映到 `[0,1]`，外层把 `[1,2]` 映到 `[10,20]`。普通点式复合仍在 `1` 处有定义，值为 `10`；Tamale 的 `compose` 却返回空 Warp。
 
-原因是实现只保留严格 `lo < hi` 的交集，孤立相切点不形成区间段。这不是可以忽略
-的实现细节，而是 transport 语义的一部分。本工程同时给出：
+原因是实现只保留严格 `lo < hi` 的交集，孤立相切点不形成区间段。这不是可以忽略的实现细节，而是 transport 语义的一部分。本工程同时给出：
 
 - 可执行对照检查 K04/K05；
-- 机器检查定理 `compose_drops_zero_length_tangent` 与
-  `tangent_point_is_undefined`。
+- 机器检查定理 `compose_drops_zero_length_tangent` 与 `tangent_point_is_undefined`。
 
-因此，未来若声称 Warp 构成某种逆半群结构，必须先在这种端点语义下证明结合律和
-逆律，不能直接套普通偏双射的结论。
+因此，在一般合法 Warp 上建立代数律时，必须以这种严格正测度交集语义为准。
 
 ## 4. 点与区间在共享端点处并不一致
 
-对含跳跃的 Warp，`evalAt` 在共享端点选择第一段；非点 `mapInterval` 则选择实际
-贡献正长度覆盖的段。点区间又沿用第一段规则。
+对含跳跃的 Warp，`evalAt` 在共享端点选择第一段；非点 `mapInterval` 则选择实际贡献正长度覆盖的段。点区间又沿用第一段规则。
 
-这说明“把区间看成两个端点分别映射”并不成立。区间算法必须保留覆盖片段、缺口和
-端点来源；本文的实现据此显式构造 `Fragment` 与 `lost`。
+这说明“把区间看成两个端点分别映射”并不成立。区间算法必须保留覆盖片段、缺口和端点来源；实现据此显式构造 `Fragment` 与 `lost`。
 
 ## 5. 对照测试不是附属品
 
-第一版 Lean 复合曾错误地对内层交集端点做正向插值，得到旧定义域 `[4,8]`；Tamale
-的正确结果是反解后的 `[1,2]`。K01 立即报告了这一差异。
+第一版 Lean 复合曾错误地对内层交集端点做正向插值，得到旧定义域 `[4,8]`；Tamale 的正确结果是反解后的 `[1,2]`。K01 立即报告了这一差异。
 
-这个偏差恰好说明：把代码写成数学记号并不会自动得到正确语义。可执行参考实现
-需要与现存实现共享向量，并通过随机差分测试扩大覆盖面。第一批 39 项手写 Warp 检查
-现已扩展为 141 项可执行场景；新增部分覆盖 Op/Space、三类 Anchor 和 Transport。
-它们是 Lean 规范的一部分，并做了 Elixir 抽样对照，但不冒充未随 Hex 包发布的官方
-JSON 场景。需要自动差分时再抽共享数据文件，不让工具格式阻塞语义闭环。
+另一处测试也反过来校正了书写测试的人：一组两段 Warp 的复合定义域是 `[1,2]`，像为 `[10,14]`，最初把内点 `3/2` 的像 `12` 误写成区间起点像，运行后即刻暴露。
 
-## 6. 已证明与尚未证明
+这个偏差说明：把代码写成数学记号并不会自动得到正确语义。随着模块向上生长，可执行场景矩阵从最初 39 项扩展到 141 项，再到目前的 **260 项**（Coord/Warp 46 + Temporal 95 + WarpProvider 42 + History 44 + Workspace/Command 33）。它们作为 Lean 规范的一部分，与 Elixir 语义逐段对照；未来需要跨语言自动差分时，可直接从同一套 Lean 入口导出 JSON conformance vectors。
 
-当前共有 23 条定理：除恒等律、段起点和具体相切案例外，还包括安全坐标构造、
-日志错误、Relative projection、两条日志的一般折叠顺序，以及
-`Warp.fromSegments_valid`。后者把排序、单段合法性和布局检查连成了第一条装配正确性
-定理。它们验证了无 Mathlib 的 Lean 工程可以同时进行计算与证明，但远不是完备语义
-证明。
+## 6. Warp 代数律、求值与区间完备刻画
 
-尚未证明的一般命题包括：
+在第一阶段验证了“无 Mathlib 的 Lean 工程可同时计算与证明”之后，第二阶段正式补齐了早期列出的一批一般命题（见 [Theorems.lean](<NeumeCore/Theorems.lean>) 与 [EvalLaws.lean](<NeumeCore/EvalLaws.lean>)）：
 
-- 合法 Warp 复合的结合律或其修正形式；
-- `invert` 的一般逆律；
-- 复合与 `evalAt` 的对应关系；
-- `mapInterval` 对覆盖与缺口的完备刻画。
+- **一般 `Warp` 代数律**：通过 `Piece.swap` 对偶（`swap_eval`、`subPiece_eval`、`subPiece_evalInverse`）与等价列表谓词 `ValidList`，证明了任意合法 `Warp` 上的 `invert_valid`、`invert_invert`、`compose_valid`、`compose_invert`（反序分布律）与 `compose_assoc`（严格正交集复合的结合律）。
+- **`evalAt` 对应定理**：明确区分共享端点与开区间内点，证明了 `evalAt_interior`、`evalAt_invert_of_interior`、`evalAt_compose_sound` 与 `evalAt_compose_interior`。
+- **`mapInterval` 覆盖与缺口划分**：通过 `fragments_invariants` 与 `gaps_partition`，证明了 `mapInterval_ok_covers_all`、`mapInterval_clip_partition` 与 `mapInterval_undefined_iff`——即任何非点输入区间都被精确划分为无重叠覆盖片段与缺失旧区间，既无遗漏也不重算。
 
-这些命题必须先明确合法性、排序、共享端点和空 Warp 的精确定义，不能提前写成
-“逆半群胚已经成立”。
+## 7. 从坐标传输到身份传输与永久墓碑
 
-## 7. 从坐标传输到身份传输
+仅有 Warp 还不能复现编辑语义。内核因此补上了六种 Op、带永久墓碑的线性 Space、三种 Anchor 和日志 Transport。身份引用正常消失是 `undefined`，晚生引用、未来版本、日志截断和 provider 失败则是 `error`；二者不再共享含混的动态 tuple。
 
-仅有 Warp 还不能复现编辑语义。第一阶段因此补上了六种 Op、带永久墓碑的线性 Space、
-三种 Anchor 和日志 Transport。身份引用正常消失是 `undefined`，晚生引用、未来版本、
-日志截断和 provider 失败则是 `error`；二者不再共享含混的动态 tuple。
+三个细节尤其容易被“更合理”的实现悄悄改变：adjacency 只看 head，所以中间断裂后恢复不会留下痕迹；Relative 的偏移在 transport 时不检查顺序，也不随宿主伸缩；Metric 的 covered 已是新坐标，而 lost 仍是旧坐标。
 
-三个细节尤其容易被“更合理”的实现悄悄改变：adjacency 只看 head，所以中间断裂后恢复
-不会留下痕迹；Relative 的偏移在 transport 时不检查顺序，也不随宿主伸缩；Metric 的
-covered 已是新坐标，而 lost 仍是旧坐标。这些都由可执行场景钉死。
+在 [SpaceLaws.lean](<NeumeCore/SpaceLaws.lean>) 中，上述运行时约束被进一步收敛为完整状态与日志不变量 `Space.Valid`（活动 ID 与 `seen` 无重、`ids ⊆ seen`、日志版本号严格递增且落于 `(baseVersion, version]`、每条日志非空且满足 `Op.WellFormed`），并证明了：
 
-测试也反过来校正了书写测试的人。一组两段 Warp 的复合定义域是 `[1,2]`，其像为
-`[10,14]`；最初把区间内点 `3/2` 的像 `12` 误写成区间起点的像，运行后立即暴露。
-Elixir 对同一组 Warp 返回 `[10,14]`。这正是可执行规范相对于公式草稿的价值。
+- `new_valid`、`applyOp_valid`、`applyBatch_valid`、`truncate_valid`；
+- 永久墓碑不复活定理 `deleted_stays_dead`；
+- 良构空间永不触发内部畸形日志错误 `Transport.never_invalidLog_of_valid`。
 
 ## 8. Lean-only 冷启动复现
 
-第一阶段还做了一次信息隔离实验：新 Agent 只能读取本目录的 `.lean` 源码，不能读取
-README、本文、Elixir 或 Coconut。它用 Python 标准库 `Fraction` 和不可变 dataclass 独立
-实现了 Warp、Op/Space、三类 Anchor 与 Transport，并运行 113 项自测。主代理随后用未
-提供给它的 22 个场景验收，全部通过，覆盖错误优先级、原子性、相切点、jump 端点、head adjacency、Relative
-投影时机以及 Metric fold/clip。
+第一阶段还做了一次信息隔离实验：新 Agent 只能读取本目录的 `.lean` 源码，不能读取 README、本文、Elixir 或 Coconut。它用 Python 标准库 `Fraction` 和不可变 dataclass 独立实现了 Warp、Op/Space、三类 Anchor 与 Transport，并运行 113 项自测。主代理随后用未提供给它的 22 个场景验收，全部通过，覆盖错误优先级、原子性、相切点、jump 端点、head adjacency、Relative 投影时机以及 Metric fold/clip。
 
-这不是形式化证明提取，也不证明 Python 与 Lean 在所有输入上相等；它证明的是更具体的
-工程命题：第一阶段 Lean 源码已经包含另一个 Agent 写出可运行实现所需的核心语义。
-Python 实验位于忽略的 `tmp/neume_cold`，不是第二份生产实现。
+这不是形式化证明提取，也不证明 Python 与 Lean 在所有输入上相等；它证明的是更具体的工程命题：Lean 源码已经包含另一个 Agent 写出可运行实现所需的核心语义。Python 实验位于忽略的 `tmp/neume_cold`，不是第二份生产实现。
 
-## 9. 向完整 Neume 扩展
+## 9. Coconut WarpProvider 与跨坐标系 Tempo 复合
 
-下一切片是 Coconut 的 tick/frame WarpProvider：Transport 规定如何折叠 Warp，却不规定
-音符拖动、删除和 tempo 如何生成 Warp。之后是 resolved command 与 History。pin 的底料、
-可表达性和输出裁决应各自保持独立定义，避免把“摘要仍相等”误写成“渲染结果不变”。
+Transport 规定如何折叠 Warp，却不规定音符编辑和曲速变更如何构造 Warp。[WarpProvider.lean](<NeumeCore/WarpProvider.lean>) 与 [TempoWarpLaws.lean](<NeumeCore/TempoWarpLaws.lean>) 落地了 Coconut 的整套非 ripple Warp 构造器：
 
-最终希望得到的不是一套装饰公式的文章，而是一组可以替换宿主语言的语义资产：
-Elixir 是当前实现，Lean 是可执行参考与证明环境，未来的生产实现则接受同一组
-语义场景的约束。
+- **同域非 ripple 构造**：把单批 `retime`/`delete` 转为局部 `WarpIntent`，经重叠折叠（`mergeOverlaps`）、域铺砌（`tile`）与水线单调裁剪（`enforceMonotone`）装配出分段映射，并证明 `warpFromIntents_valid`（凡构造成功必满足 `Warp.Valid`）。
+- **跨坐标系 Tempo 复合**：以精确整数 `milliBpm`、有理 `frameRate` 与 `tpqn` 构造 `tick → frame` 阶梯映射 `tempoWarp`；通过连续贴接链不变量 `ContiguousAbut` 证明 `tempoWarp_valid`，并证明 `tempoWarp_covers_frames`——只要按最坏速率上界 `tickPreimageBound` 展开 tick 域，所有非负 `:frame` 锚在 `T⁻¹` 下都获得完整覆盖、绝不因定义域截断误判 `clip`。由此进一步证明了 `tempoShift_valid`（`T_new ∘ T_old⁻¹`）与 `buildFrameOverTick_valid`（`T_new ∘ W_tick ∘ T_old⁻¹`）。
+
+## 10. 泛型分支 History：两层解耦与意料之外的边界发现
+
+在进入 Coconut 上层编辑历史时，一个关键架构决策是**不要把 `History` 和 `Workspace` 搅在一起证明**。[History.lean](<NeumeCore/History.lean>) 将分支历史抽为对 `(S, C, exec)` 参数化的纯引擎，仅要求执行函数满足一条重放一致性契约 `ReplayConsistent`。
+
+[HistoryLaws.lean](<NeumeCore/HistoryLaws.lean>) 证明了整套 §12 语义：
+
+- **无 fuel 良基物化**：因为所有非根边满足 `parent < k`，`materializeAt` 与 `replayStepsAt` 按 `k : Nat` 良基递归天然终止，同时显式拒绝畸形环路。
+- **§12.3 复杂度承诺的精确证明**：设计文档承诺“任意节点向上至多回溯 `checkpoint_interval` 条边即可命中 checkpoint”，但树允许任意分叉与 `squash`。证明过程揭示了一个极其干净的全局归纳不变量：因为非根边要么连续递增（`k = p + 1`），要么父节点在分叉瞬间已被补上 checkpoint，且每 `checkpointInterval` 号必落 checkpoint，所以任意节点 `k` 的重放边数精确满足 **`d ≤ k % checkpointInterval < checkpointInterval`**（`replayStepsAt_le_mod` / `replayStepsAt_lt_interval`），跨越任意分叉与压缩恒成立。
+- **Vim `g-`/`g+` 与多 frontier `squash`**：证明了 `undo`/`redo` 逐位互逆、从末端清扫精确遍历窗口内全部 `nodes.length` 个状态（含跨分叉传送），以及 `squash` 把所有父节点跌出窗口的 frontier 节点同步物化为新根且对全部幸存节点严格保义（`squash_stateAt_kept`）。
+- **形式化反哺实现的真实发现**：证明 `restore` 健全性时发现，窗口经过 `squash` 后可能同时存在**多个 frontier 根**（`k > rootSeq` 且 `parent = none`）。只检查 `rootSeq` 的 checkpoint 不足以保证全窗口可物化；`restore` 的充要守卫必须同时检验键唯一性、窗口稠密性、全部 `parent = none` 根（含所有 frontier 根）均持有 checkpoint 且无多余 record、以及全部非根节点满足 `rootSeq ≤ parent < k` 无环约束。
+
+## 11. Track / Workspace / Command 与端到端闭环
+
+在 [Track.lean](<NeumeCore/Track.lean>)、[Workspace.lean](<NeumeCore/Workspace.lean>)、[Command.lean](<NeumeCore/Command.lean>) 与 [WorkspaceLaws.lean](<NeumeCore/WorkspaceLaws.lean>) 中，底层 `Space`/`WarpProvider` 与上层 `History` 最终接通为完整的 Coconut 编辑状态机：
+
+- **稀疏截断的基线保持**：将 `Track.truncate` 对 `spansByVersion` 和 `versionClock` 的裁剪统一抽象为 `truncateVersioned`，无条件证明了 `latestAt_truncateVersioned_ge`（对任意版本表与 `cut ≤ v`，截断前后查询恒等）与 `latestEntry_truncateVersioned`（`latestSpans` 恒等），从而同时保住存活日志的 `spansAt`/`editVersionAt` 与三表对齐校验。
+- **写时 Transport 与 Tempo Echo 的守恒与隔离**：证明了写时 `transportPatches` 与回声 `applyEcho`/`killFrameAnchors` 的 patch 数量严格守恒（绝不静默蒸发）；并形式化钉死了 Tempo Echo 的三条禁令——未触及 `"global:tempo"` 为空操作、**同批已触及轨绝对跳过 echo**（避免在 `frameOverTick` 之后二次迁移）、`:frame` 域音频轨与非 `:frame` 锚原样不动。
+- **11 种命令的重放幂等桥梁**：将写时随机 ID 生成参数化为纯函数 `PatchIdMinter`（缺 ID 时铸造，已有 ID 时原样透传），对全部 11 种命令证明了 `Command.execute_idempotent`：无论 live 执行时是否校验外部乐观锁或铸造新 patch ID，重放其返回的 `resolved` 命令必精确回到同一 `(ws', resolved)`。
+
+这条定理直接满足 C1 的 `History.ReplayConsistent` 契约——不需要为 `Workspace` 重写任何一条历史树证明，[WorkspaceLaws.lean](<NeumeCore/WorkspaceLaws.lean>) 末尾直接实例化出 `WorkspaceHistory.run_valid`、`undo_redo_roundtrip` 与 `restore_toSnapshot`，实现从底层有理数 `Coord` 到顶层多轨分支 `History` 的全链路机器证明闭环。
+
+## 12. 接下来往哪里走
+
+Coconut 侧仅余 `Coconut.Render.Resolve` 的两阶段静态 check/veto 聚合（体量很小，C3）。再往上就是 Neume 领域层：pin carrier 的身份底料、可表达性与 `RestSplit3Beats` 分窗，以及按需从这套已证内核导出跨语言 JSON conformance vectors。并发与取消协议仍保持边界清晰，留给 TLA+ 单独建模。
+
+最终目标始终如一：不是写一篇装饰公式的文章，而是沉淀一套能独立替换宿主语言的语义资产——Elixir 是当前原型，Lean 是可执行参考与机器证明基座，未来的跨语言生产实现则受同一组定理与场景矩阵的硬约束。

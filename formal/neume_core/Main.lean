@@ -2,6 +2,7 @@ import NeumeCore
 import NeumeCore.TemporalChecks
 import NeumeCore.WarpProviderChecks
 import NeumeCore.HistoryChecks
+import NeumeCore.WorkspaceChecks
 
 open NeumeCore
 
@@ -123,4 +124,5 @@ def main : IO Unit := do
   NeumeCore.TemporalChecks.run
   NeumeCore.WarpProviderChecks.run
   NeumeCore.HistoryChecks.run
-  IO.println "All 227 NeumeCore checks passed."
+  NeumeCore.WorkspaceChecks.run
+  IO.println "All 260 NeumeCore checks passed."

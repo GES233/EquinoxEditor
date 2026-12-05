@@ -3,8 +3,13 @@
 这是 Neume 语言无关语义内核的 Lean 4 参考实现。目标是让另一个 Agent **只读 Lean
 源码**即可复现确定性的编辑语义，而不是翻译整个 Equinox，也不要求逐比特复刻 Elixir。
 
-当前完成第一阶段时间语义内核：`Coord / Warp / Op / Space / Anchor / Transport`。
-工程没有 Mathlib 或其他外部 Lean 依赖。
+当前已完成三层纯函数核心及其机器检查证明：
+
+1. **Tamale 时间与身份内核**：`Coord / Warp / Op / Space / Anchor / Transport` 及其一般代数、求值、区间覆盖与永久墓碑/日志良构定理；
+2. **Coconut WarpProvider**：非 ripple `:tick` / 原生 `:frame` 构造器，以及跨坐标系 `tempoWarp` / `tempoShift` / `frameOverTick`（`W_frame = T_new ∘ W_tick ∘ T_old⁻¹`）与原像覆盖界证明；
+3. **Coconut 编辑聚合与分支历史**：泛型分支 `History`（Vim `g-`/`g+` 游标、分叉与周期 checkpoint、年龄窗口 `squash`、`restore`）与 `Track / Workspace / Command`（双命名空间、写时 transport、Tempo Echo、11 种命令重放幂等并端到端接入 `History`）。
+
+整个工程**零外部 Lean 依赖**（无 Mathlib），全部核心定理经 `#print axioms` 核验仅依赖 Lean 标准公理 `[propext, Classical.choice, Quot.sound]`，无 `sorry` / `admit` / 自定义 `axiom`。
 
 ## 运行
 
@@ -15,71 +20,85 @@ lake build
 lake exe neume_core
 ```
 
-可执行程序运行 **141 项检查**：46 项 Coord/Warp 检查与 95 项时间运输检查。
+可执行程序运行 **260 项检查**：
+- **46 项** Coord / Warp 检查（`Main.lean`）；
+- **95 项** Op / Space / Anchor / Transport 时间运输检查（`TemporalChecks.lean`）；
+- **42 项** Coconut WarpProvider 与跨坐标系 Tempo 复合检查（`WarpProviderChecks.lean`）；
+- **44 项** 泛型分支 History（含多 frontier `squash`、8 类畸形 `restore` 拦截与 100 步压力回路）检查（`HistoryChecks.lean`）；
+- **33 项** Track / Workspace / Command 与 `History Workspace Command` 端到端闭环检查（`WorkspaceChecks.lean`）。
+
 任何 fixture 构造或语义比较失败都会以非零退出码报告期望值与实际值。
 
-冷启动验收中，新 Agent 只读取 `.lean` 源码，用 Python 标准库独立复现了本阶段内核并
-运行 113 项自测；主代理另写的 22 个隐藏场景也全部通过。该实验位于忽略的 `tmp/neume_cold`，不是第二份
-生产实现，也不构成一般语义等价证明。
+第一阶段冷启动验收中，新 Agent 只读取 `.lean` 源码，用 Python 标准库独立复现了基础时间内核并运行 113 项自测；主代理另写的 22 个隐藏场景也全部通过。该实验位于忽略的 `tmp/neume_cold`，不是第二份生产实现，也不构成一般语义等价证明。
 
-## 模块与当前范围
+## 模块与定理总览
 
-- `Coord.lean`：`Rat` 精确坐标、带零分母错误的分数构造、统一文本形式。
-  `wire` 是文本表示，不是 Tamale JSON 的整数/字符串联合编码。
-- `Warp.lean`：分段严格线性映射、点传输、偏复合、形式逆、段装配和区间
-  `Ok / Clip / Undefined`；`Warp.Valid` 描述合法布局，并提供公开 `Decidable` 实例。
-- `Op.lean`：`Insert / Delete / Split / Merge / Move / Retime` 六种编辑意图。
-- `Space.lean`：有序活动 ID、永久 `seen` 墓碑、原子批次、线性版本日志、日志读取与截断。
-- `Anchor.lean`：封闭 `Ordinal / Metric / Relative` 代数，以及 Relative 到 Metric 的投影。
-- `Transport.lean`：三类锚的日志运输、head adjacency、WarpProvider、oldest-first
-  `foldWarp`、完整/部分/消失结果及封闭错误类型。
-- `Theorems.lean` 与 `TemporalLaws.lean`：恒等律、段端点、安全构造、日志读取、
-  projection、折叠顺序等机器检查定理。
-- `Main.lean` 与 `TemporalChecks.lean`：可直接执行的边界场景矩阵。
+当前共 **25 个 `.lean` 文件**（约 12,400 行），包含 **173 条公开定理**（含私有辅助引理共 **279 条**）：
 
-当前共 **23 条定理**。其中 `Warp.fromSegments_valid` 证明装配成功即得到合法 Warp；
-`Transport.foldWarp_two_entries` 是任意两条日志、任意两个 Warp 的一般折叠顺序定理。
-具体相切案例使用 `native_decide`；运行算法不依赖它。
+### 1. Tamale 基础内核与定理
+
+- [Coord.lean](<NeumeCore/Coord.lean>) & [Types.lean](<NeumeCore/Types.lean>)：`Rat` 精确坐标、带零分母错误的分数构造、统一文本形式与 `Version` / `Interval` 别名。
+- [Warp.lean](<NeumeCore/Warp.lean>)：分段严格线性映射、点传输、偏复合、形式逆、段装配和区间 `Ok / Clip / Undefined`；`Warp.Valid` 提供公开 `Decidable` 实例。
+- [Op.lean](<NeumeCore/Op.lean>)、`Space.lean`（[Space.lean](<NeumeCore/Space.lean>)）、[Anchor.lean](<NeumeCore/Anchor.lean>)、[Transport.lean](<NeumeCore/Transport.lean>)：六种编辑操作、带永久 `seen` 墓碑的线性版本空间、封闭三类锚代数与日志运输。
+- [Theorems.lean](<NeumeCore/Theorems.lean>)（50 条公开定理）：`Piece` 仿射双射对偶、`ValidList` 与排序、`fromSegments_valid`，以及一般 `Warp` 代数律——`invert_valid`、`invert_invert`、`compose_valid`、`compose_invert`、`compose_assoc` 与左右单位律。（仅两条早期具体相切算例保留 `native_decide`，全部一般定理不依赖它。）
+- [EvalLaws.lean](<NeumeCore/EvalLaws.lean>)（12 条公开定理）：`evalAt` 与 `invert`/`compose` 的内点对应定理（`evalAt_interior`、`evalAt_invert_of_interior`、`evalAt_compose_sound`、`evalAt_compose_interior`），以及 `mapInterval` 的覆盖/缺口划分完备定理（`gaps_partition`、`mapInterval_ok_covers_all`、`mapInterval_clip_partition`、`mapInterval_undefined_iff`）。
+- [TemporalLaws.lean](<NeumeCore/TemporalLaws.lean>)（13 条公开定理）与 [SpaceLaws.lean](<NeumeCore/SpaceLaws.lean>)（7 条公开定理）：`Space.Valid` 在 `new`/`applyOp`/`applyBatch`/`truncate` 下的保持、永久墓碑不复活（`deleted_stays_dead`）、以及良构空间上 `Transport` 永不报 `invalidLog`（`Transport.never_invalidLog_of_valid`）。
+
+### 2. Coconut WarpProvider 与跨坐标系 Tempo 复合
+
+- [WarpProvider.lean](<NeumeCore/WarpProvider.lean>)：非 ripple `:tick` / 原生 `:frame` 构造器（`intent`、`batchIntents`、`domain`、`mergeOverlaps`、`tile`、`enforceMonotone`、`warpFromIntents` + `warpFromIntents_valid`），以及 `tempoWarp`、`tickPreimageBound`、`tempoShift`、`buildFrameOverTick`、`frameOverTick`、`forCoord`。
+- [TempoWarpLaws.lean](<NeumeCore/TempoWarpLaws.lean>)（7 条公开定理）：`ContiguousAbut` 连续贴接链不变量、`tempoWarp_valid`、`tempoWarp_covers_frames`（证明 `tickPreimageBound` 保证所有非负 `:frame` 锚在 `T⁻¹` 下无裁剪覆盖）、`tempoShift_valid`、`buildFrameOverTick_valid`。
+
+### 3. Coconut 泛型分支 History 与 Workspace / Command 聚合
+
+- [History.lean](<NeumeCore/History.lean>) & [HistoryLaws.lean](<NeumeCore/HistoryLaws.lean>)（37 条公开定理）：
+  - 对 `(S, C, exec)` 参数化的分支历史树，以 `NodeId` 递减的良基递归实现 `materializeAt` 与 `replayStepsAt`（无需 fuel）。
+  - 证明 `History.Valid`、`materializeAt_sound` / `stateAt_cursor_eq_present`（§12.6 重放等价）、`replayStepsAt_le_mod` / `replayStepsAt_lt_interval`（§12.3 任意分叉与 `squash` 后重放边数严格 `< checkpointInterval`）、`undo`/`redo`（`g-`/`g+`）逐位往返与全窗口无遗漏清扫 `undoSweep_full_from_tip`（`nodes_length_eq`）、`squash_valid` / `squash_stateAt_kept` / `squash_stateAt_dropped`、`run_valid` / `run_stalePin`，以及持久化往返与健全性 `restore_toSnapshot` / `restore_sound`。
+- [Track.lean](<NeumeCore/Track.lean>)、[Workspace.lean](<NeumeCore/Workspace.lean>)、[Command.lean](<NeumeCore/Command.lean>) & [WorkspaceLaws.lean](<NeumeCore/WorkspaceLaws.lean>)（45 条公开定理）：
+  - `TrackKind`（`vocal | tempo | audio`）、五张同步旁表与无条件基线保持截断 `truncateVersioned`（`Track.truncate_spansAt_preserved`、`truncate_editVersionAt_preserved`、`truncate_latestSpans_preserved`、`truncate_space_valid`、`truncate_validateState_preserved`）。
+  - 写时 transport 与 Tempo Echo 的 Patch 守恒律（`Track.transportPatches_conservation`、`Workspace.applyEcho_conservation`、`killFrameAnchors_conservation`）。
+  - Tempo Echo 隔离与不双移定理（`echoTempoTransport_noop_without_tempo`、`echoAnchor_preserves_non_frame`、`echoTrack_tempoShift_valid`、`echoTempoTransport_skips_touched`、`echoTempoTransport_skips_frame_domain`）。
+  - `Workspace.Valid` 命名空间硬隔离与全部写入口的 `editVersion` 演进律（`empty_valid`、`addTrack_valid`、`removeTrack_valid`、`renameTrack_valid`、`putTrackMetadata_valid`、`putTrackExtras_valid`、`setTimeSigs_valid`、`truncateTrack_valid`、`attachPatches_valid`、`discardPatches_valid`、`takeDeadPatches_valid`、`applyBatches_valid`）。
+  - 全部 11 种命令的重放幂等定理（`Command.execute_idempotent` / `Command.executeReplay_replayConsistent` / `Command.execute_preserves_valid`），直接实例化 C1 泛型 `History`（`WorkspaceHistory.run_valid`、`undo_redo_roundtrip`、`restore_toSnapshot`）。
+
+### 4. 可执行检验入口
+
+- [Main.lean](<Main.lean>)、[TemporalChecks.lean](<NeumeCore/TemporalChecks.lean>)、[WarpProviderChecks.lean](<NeumeCore/WarpProviderChecks.lean>)、[HistoryChecks.lean](<NeumeCore/HistoryChecks.lean>)、[WorkspaceChecks.lean](<NeumeCore/WorkspaceChecks.lean>)。
 
 ## 不可省略的语义
 
 1. `compose outer inner` 是 **inner 先执行**。
-2. 复合只保留严格非零长度的定义域交集，孤立相切点会消失，因此它不是普通
-   `Option` 函数复合。
+2. 复合只保留严格非零长度的定义域交集，孤立相切点会消失，因此它不是普通 `Option` 函数复合。
 3. 点传输在共享端点由第一段获胜；非点区间在跳跃边界使用实际贡献正长度覆盖的段。
 4. `Clip.covered` 使用新坐标，`Clip.lost` 使用旧坐标。
 5. `invert` 不填补原像之间的空隙。
-6. 空批次不增加版本；非空批次原子生效并追加一个原始 Op 列表日志项。
+6. 空批次不增加版本；非空批次原子生效并追加一个原始 Op 列表日志项；纯内容编辑不递增 `Space.version`，也不覆写 `versionClock`。
 7. ID 永不复用；Split 首子继承父 ID，Merge 的 into 必须是首项。
-8. Ordinal refs 合取存活；晚生 Insert/Split child 和 head 查无引用是 error，不是
-   正常的 undefined。
+8. Ordinal refs 合取存活；晚生 Insert/Split child 和 head 查无引用是 error，不是正常的 undefined。
 9. adjacency 只看 fold 后的 head；普通 Merge 可以去重存活，相邻边界被合并则消失。
 10. Relative 只运输宿主身份，偏移不重投影、不缩放；倒置偏移到 `project` 才报错。
 11. Metric 的 Warp 按日志从旧到新折叠；provider error 中止整个运输。
 12. `ambiguous` 是策略层预留结果，当前确定性 Transport 不产生它。
+13. `History` 导航按全局 `seq` 序（Vim `g-`/`g+`），跨分叉点传送；`squash` 后窗口内可能出现多个 frontier 根，每个根（不只是 `rootSeq`）都必须持有 checkpoint 且满足 `parent < k` 无环约束。
+14. Tempo 变更后，同批已触及轨由写时 `frameOverTick` 一次性迁移，禁止被 `echoTempoTransport` 二次移动；`:frame` 域音频轨与非 `:frame` 锚原样不动。
+15. `Track.truncate` 截断 `spansByVersion` 与 `versionClock` 时必须各保留 `≤ cut` 的最新基线，确保存活日志的快照与时钟查询不变。
 
-`Piece` 与 `Warp` 不携带合法性证明字段；`Valid`、装配门禁和定理分别存在。
-这是有意的施工选择：原始数据可解析，数学定律则显式要求合法状态。
+`Piece`、`Warp`、`Space`、`History`、`Workspace` 均不把证明字段揉进运行时数据；原始数据可独立构造/解析，合法性谓词（`Valid`）与定理在外部分离表达。
 
 ## 边界与未覆盖范围
 
 - Lean 类型层只接受规范化数学值；浮点、动态 struct、异常和 JSON 解码不是本内核语义。
-- `Space` 的原始构造器仍可见；通过 `new/applyBatch` 产生的日志满足正常不变量。
-  手工伪造日志不会被完整重放验证，`invalidLog` 只覆盖运输中能识别的部分畸形。
-- 原始 `Warp` 和 provider 返回值由调用方保证 `Valid`；只有 `fromSegments` 主动执行
-  完整装配门禁。内核不是任意非法数学值的运行时验证器。
-- 当前不包含 Coconut 的 tick/frame WarpProvider；从音符/span/tempo 构造 Warp 是下一切片。
-- 当前不包含 `Patch / Digest / Resolve / Workspace / History`、pin 裁决或输出合并。
-- 不包含 Neumu 并发、Oi 调度、音频合成、缓存实现或持久化字节格式。
-- 检查是 Lean 场景及 Elixir 抽样对照，不是直接执行 Tamale 包中未随 Hex 发布的
-  `test/conformance` 文件。
+- ID 生成在 `Workspace`/`Command` 层抽象为纯函数 `PatchIdMinter`；具体随机/UUID 编码策略由宿主实现决定。
+- 当前不包含 `Coconut.Render.Resolve` 两阶段静态 check/veto 与 channel 投影策略。
+- 当前不包含 Neume 层的 pin carrier 语义（`score_pitch_v2` / `pitch_curve_v2` / `phoneme_duration_v2`）、`RestSplit3Beats` 分窗或模型输出合并。
+- 不包含 Neumu 并发调度、Oi 图执行、音频合成、缓存实现或持久化字节格式。
+- 检查是 Lean 场景及 Elixir 抽样对照，不直接读取外部 Hex 包未发布的 conformance JSON 文件。
 
 ## 下一阶段
 
-1. 实现非 ripple tick/native-frame WarpProvider，再处理 frame-over-tick 与 tempo。
-2. 证明合法 Warp 上的一般求逆、复合求值和区间覆盖规律，明确端点条件。
-3. 进入 `Workspace / ResolvedCommand / History`，最后才是 pin 裁决和输出合并。
-4. 需要自动差分时再抽共享 JSON；它不是 Lean-only 规范的前置依赖。
-5. 并发协议另用 TLA+ 描述，不混入这个纯函数包。
+1. 补齐 `Coconut.Render.Resolve` 两阶段静态 check / 全量错误聚合 / `:probe` 阶段豁免定理（C3）。
+2. 进入 Neume 领域层：pin carrier 生存矩阵、`Neume.Phonology.Ref` 纯派生与 `RestSplit3Beats` 分窗规则。
+3. 在 [Main.lean](<Main.lean>) 增加零依赖 JSON conformance vector 导出模式，供跨语言新实现直接消费。
+4. Neumu 并发与任务取消协议另用 TLA+ 描述，不混入这个纯函数包。
 
-文章式论述与施工记录见 `ARTICLE.md`。
+文章式论述与施工记录见 [ARTICLE.md](<ARTICLE.md>)。
