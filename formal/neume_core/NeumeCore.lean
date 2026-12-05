@@ -7,3 +7,7 @@ import NeumeCore.Anchor
 import NeumeCore.Transport
 import NeumeCore.Theorems
 import NeumeCore.TemporalLaws
+import NeumeCore.WarpProvider
+import NeumeCore.EvalLaws
+import NeumeCore.TempoWarpLaws
+import NeumeCore.SpaceLaws

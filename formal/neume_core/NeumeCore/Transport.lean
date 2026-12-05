@@ -36,20 +36,20 @@ inductive Result (Id CoordTag : Type) where
   | undefined (reason : UndefinedReason Id)
   deriving Repr, DecidableEq
 
-private inductive CoreResult (Value Id : Type) where
+inductive CoreResult (Value Id : Type) where
   | ok (value : Value)
   | undefined (reason : UndefinedReason Id)
 
-private def remapError {Id ProviderError : Type} :
+def remapError {Id ProviderError : Type} :
     LogError → Error Id ProviderError
   | .futureVersion version => .futureVersion version
   | .logTruncated => .logTruncated
 
-private def firstMissing {Id : Type} [DecidableEq Id] (ids : List Id) : List Id → Option Id
+def firstMissing {Id : Type} [DecidableEq Id] (ids : List Id) : List Id → Option Id
   | [] => none
   | ref :: rest => if ref ∈ ids then firstMissing ids rest else some ref
 
-private def firstLateRef {Id : Type} [DecidableEq Id] (refs : List Id) : List Id → Option Id
+def firstLateRef {Id : Type} [DecidableEq Id] (refs : List Id) : List Id → Option Id
   | [] => none
   | id :: rest => if id ∈ refs then some id else firstLateRef refs rest
 
@@ -66,13 +66,13 @@ private def sortNats : List Nat → List Nat
   | x :: xs => insertNat x (sortNats xs)
 
 /-- 与 Tamale 相同：adjacency 不看 refs 的书写顺序，只看排序后的 head 下标是否连续。 -/
-private def consecutive {Id : Type} [DecidableEq Id] (refs ids : List Id) : Bool :=
+def consecutive {Id : Type} [DecidableEq Id] (refs ids : List Id) : Bool :=
   let indices := sortNats (refs.map fun ref => indexOf ref ids)
   match indices with
   | [] => true
   | first :: _ => indices == List.range' first indices.length
 
-private def mergeRefs {Id : Type} [DecidableEq Id] (mergeIds : List Id) (into : Id) :
+def mergeRefs {Id : Type} [DecidableEq Id] (mergeIds : List Id) (into : Id) :
     List Id → Bool → List Id
   | [], _ => []
   | ref :: rest, done =>
@@ -84,7 +84,7 @@ private def mergeRefs {Id : Type} [DecidableEq Id] (mergeIds : List Id) (into : 
       else
         ref :: mergeRefs mergeIds into rest done
 
-private def remapRefs {Id : Type} [DecidableEq Id] (refs : List Id) (op : Op Id) :
+def remapRefs {Id : Type} [DecidableEq Id] (refs : List Id) (op : Op Id) :
     Except (Error Id ProviderError) (CoreResult (List Id) Id) :=
   match op with
   | .delete id =>
@@ -101,7 +101,7 @@ private def remapRefs {Id : Type} [DecidableEq Id] (refs : List Id) (op : Op Id)
   | .merge mergeIds into => .ok (.ok (mergeRefs mergeIds into refs false))
   | .move _ _ | .retime _ _ _ => .ok (.ok refs)
 
-private def remapAll {Id : Type} [DecidableEq Id] (refs : List Id) :
+def remapAll {Id : Type} [DecidableEq Id] (refs : List Id) :
     List (Op Id) → Except (Error Id ProviderError) (CoreResult (List Id) Id)
   | [] => .ok (.ok refs)
   | op :: rest =>
@@ -110,7 +110,7 @@ private def remapAll {Id : Type} [DecidableEq Id] (refs : List Id) :
       | .ok (.undefined reason) => .ok (.undefined reason)
       | .ok (.ok refs2) => remapAll refs2 rest
 
-private def finishOrdinal {Id : Type} [DecidableEq Id] (anchor : Anchor.Ordinal Id)
+def finishOrdinal {Id : Type} [DecidableEq Id] (anchor : Anchor.Ordinal Id)
     (space : Space Id) (refs : List Id) :
     Except (Error Id ProviderError) (CoreResult (Anchor.Ordinal Id) Id) :=
   match firstMissing space.ids refs with
@@ -123,7 +123,7 @@ private def finishOrdinal {Id : Type} [DecidableEq Id] (anchor : Anchor.Ordinal 
       else
         .ok (.ok { anchor with refs := refs, atVersion := space.version })
 
-private def transportOrdinalCore {Id : Type} [DecidableEq Id] (anchor : Anchor.Ordinal Id)
+def transportOrdinalCore {Id : Type} [DecidableEq Id] (anchor : Anchor.Ordinal Id)
     (space : Space Id) :
     Except (Error Id ProviderError) (CoreResult (Anchor.Ordinal Id) Id) :=
   match Space.logFrom space anchor.atVersion with
@@ -135,7 +135,7 @@ private def transportOrdinalCore {Id : Type} [DecidableEq Id] (anchor : Anchor.O
       | .ok (.undefined reason) => .ok (.undefined reason)
       | .ok (.ok refs) => finishOrdinal anchor space refs
 
-private def ordinalResult {Id CoordTag ProviderError : Type} (result :
+def ordinalResult {Id CoordTag ProviderError : Type} (result :
     Except (Error Id ProviderError) (CoreResult (Anchor.Ordinal Id) Id)) :
     Except (Error Id ProviderError) (Result Id CoordTag) :=
   match result with
@@ -143,7 +143,7 @@ private def ordinalResult {Id CoordTag ProviderError : Type} (result :
   | .ok (.undefined reason) => .ok (.undefined reason)
   | .ok (.ok ordinal) => .ok (.ok (.ordinal ordinal))
 
-private def transportRelativeCore {Id : Type} [DecidableEq Id] (anchor : Anchor.Relative Id)
+def transportRelativeCore {Id : Type} [DecidableEq Id] (anchor : Anchor.Relative Id)
     (space : Space Id) :
     Except (Error Id ProviderError) (CoreResult (Anchor.Relative Id) Id) :=
   let probe : Anchor.Ordinal Id := {
@@ -160,7 +160,7 @@ private def transportRelativeCore {Id : Type} [DecidableEq Id] (anchor : Anchor.
           .ok (.ok { anchor with ref := ref, atVersion := ordinal.atVersion })
       | _ => .error .invalidLog
 
-private def relativeResult {Id CoordTag ProviderError : Type} (result :
+def relativeResult {Id CoordTag ProviderError : Type} (result :
     Except (Error Id ProviderError) (CoreResult (Anchor.Relative Id) Id)) :
     Except (Error Id ProviderError) (Result Id CoordTag) :=
   match result with
@@ -183,7 +183,7 @@ def foldWarp {Id : Type} [DecidableEq Id] (coord : CoordTag) (space : Space Id)
             | .ok warp => loop (Warp.compose warp acc) rest
       loop .identity entries
 
-private def transportMetric {Id : Type} [DecidableEq Id] (anchor : Anchor.Metric CoordTag)
+def transportMetric {Id : Type} [DecidableEq Id] (anchor : Anchor.Metric CoordTag)
     (space : Space Id) (provider : WarpProvider Id CoordTag ProviderError) :
     Except (Error Id ProviderError) (Result Id CoordTag) :=
   if anchor.stop < anchor.start then

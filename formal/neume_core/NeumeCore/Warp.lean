@@ -50,7 +50,7 @@ end Piece
 namespace Warp
 
 /-- 合法性的递归布尔核；外层 `Valid` 用 `= true` 暴露为可证明的命题。 -/
-private def validPieces : List Piece → Bool
+def validPieces : List Piece → Bool
   | [] => true
   | [p] => decide p.Valid
   | p :: q :: rest =>
@@ -76,15 +76,15 @@ instance (warp : Warp) : Decidable (Warp.Valid warp) :=
   | .identity => isTrue trivial
   | .pieces ps => inferInstanceAs (Decidable (validPieces ps = true))
 
-private def insertPiece (p : Piece) : List Piece → List Piece
+def insertPiece (p : Piece) : List Piece → List Piece
   | [] => [p]
   | q :: qs => if p.oldStart < q.oldStart then p :: q :: qs else q :: insertPiece p qs
 
 /-- 稳定的旧定义域起点排序；相同起点保持输入顺序。 -/
-private def sortPieces (pieces : List Piece) : List Piece :=
+def sortPieces (pieces : List Piece) : List Piece :=
   pieces.foldl (fun acc p => insertPiece p acc) []
 
-private def evalPieces : List Piece → Coord → Option Coord
+def evalPieces : List Piece → Coord → Option Coord
   | [], _ => none
   | p :: ps, x =>
       if p.oldStart ≤ x ∧ x ≤ p.oldStop then some (p.eval x) else evalPieces ps x
@@ -129,7 +129,7 @@ def invert : Warp → Warp
       newStop := p.oldStop
     }))
 
-private def castSegments : List ((Coord × Coord) × (Coord × Coord)) →
+def castSegments : List ((Coord × Coord) × (Coord × Coord)) →
     Except AssemblyError (List Piece)
   | [] => .ok []
   | ((oldStart, oldStop), (newStart, newStop)) :: rest =>
@@ -140,7 +140,7 @@ private def castSegments : List ((Coord × Coord) × (Coord × Coord)) →
       else
         .error .invalidSegment
 
-private def checkLayout : List Piece → Except AssemblyError Unit
+def checkLayout : List Piece → Except AssemblyError Unit
   | [] => .ok ()
   | [_] => .ok ()
   | p :: q :: rest =>
@@ -304,18 +304,19 @@ theorem fromSegments_valid
 def fromSpan (oldSpan newSpan : Interval) : Except AssemblyError Warp :=
   fromSegments [(oldSpan, newSpan)]
 
-private structure Fragment where
+structure Fragment where
   lo : Coord
   hi : Coord
   piece : Piece
+  deriving Repr, DecidableEq
 
-private def fragments (pieces : List Piece) (start stop : Coord) : List Fragment :=
+def fragments (pieces : List Piece) (start stop : Coord) : List Fragment :=
   pieces.filterMap fun p =>
     let lo := max p.oldStart start
     let hi := min p.oldStop stop
     if lo ≤ hi ∧ (start = stop ∨ lo < hi) then some { lo, hi, piece := p } else none
 
-private def gaps (fragments : List Fragment) (start stop : Coord) : List Interval :=
+def gaps (fragments : List Fragment) (start stop : Coord) : List Interval :=
   let step (state : List Interval × Coord) (fragment : Fragment) :=
     let (acc, cursor) := state
     let acc := if cursor < fragment.lo then acc ++ [(cursor, fragment.lo)] else acc
@@ -323,7 +324,7 @@ private def gaps (fragments : List Fragment) (start stop : Coord) : List Interva
   let (acc, cursor) := fragments.foldl step ([], start)
   if cursor < stop then acc ++ [(cursor, stop)] else acc
 
-private def lastFragment (fallback : Fragment) : List Fragment → Fragment
+def lastFragment (fallback : Fragment) : List Fragment → Fragment
   | [] => fallback
   | fragment :: rest => lastFragment fragment rest
 

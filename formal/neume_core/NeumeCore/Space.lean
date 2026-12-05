@@ -45,61 +45,61 @@ inductive LogError where
 namespace Space
 
 /-- 仅用可判定相等性实现列表成员判断，避免给 ID 增加额外约束。 -/
-private def listMember {Id : Type} [DecidableEq Id] : List Id → Id → Bool
+def listMember {Id : Type} [DecidableEq Id] : List Id → Id → Bool
   | [], _ => false
   | x :: xs, id => if x = id then true else listMember xs id
 
 /-- 检查列表没有重复项。 -/
-private def noDuplicates {Id : Type} [DecidableEq Id] : List Id → Bool
+def noDuplicates {Id : Type} [DecidableEq Id] : List Id → Bool
   | [] => true
   | x :: xs => !listMember xs x && noDuplicates xs
 
 /-- 删除第一个匹配项；空间不变量保证活动 ID 至多出现一次。 -/
-private def deleteFirst {Id : Type} [DecidableEq Id] (id : Id) : List Id → List Id
+def deleteFirst {Id : Type} [DecidableEq Id] (id : Id) : List Id → List Id
   | [] => []
   | x :: xs => if x = id then xs else x :: deleteFirst id xs
 
 /-- 在指定元素之后插入；`none` 对应 Tamale 的 `:head`。 -/
-private def insertAfter {Id : Type} [DecidableEq Id] (ids : List Id) (afterId : Option Id) (id : Id) : List Id :=
+def insertAfter {Id : Type} [DecidableEq Id] (ids : List Id) (afterId : Option Id) (id : Id) : List Id :=
   match afterId with
   | none => id :: ids
   | some anchor => ids.flatMap fun x => if x = anchor then [x, id] else [x]
 
 /-- 按给定顺序找出首个已经见过的 ID。 -/
-private def findSeen {Id : Type} [DecidableEq Id] (seen : List Id) : List Id → Option Id
+def findSeen {Id : Type} [DecidableEq Id] (seen : List Id) : List Id → Option Id
   | [] => none
   | id :: rest => if listMember seen id then some id else findSeen seen rest
 
 /-- 按给定顺序找出首个当前不活动的 ID。 -/
-private def findUnknown {Id : Type} [DecidableEq Id] (ids : List Id) : List Id → Option Id
+def findUnknown {Id : Type} [DecidableEq Id] (ids : List Id) : List Id → Option Id
   | [] => none
   | id :: rest => if listMember ids id then findUnknown ids rest else some id
 
 /-- 判断前一列表是否为后一列表的前缀。 -/
-private def runPrefix {Id : Type} [DecidableEq Id] : List Id → List Id → Bool
+def runPrefix {Id : Type} [DecidableEq Id] : List Id → List Id → Bool
   | [], _ => true
   | _ :: _, [] => false
   | r :: rs, x :: xs => if r = x then runPrefix rs xs else false
 
 /-- 判断给定运行段是否原样、连续地出现在活动 ID 序列中。 -/
-private def adjacentRun {Id : Type} [DecidableEq Id] (ids run : List Id) : Bool :=
+def adjacentRun {Id : Type} [DecidableEq Id] (ids run : List Id) : Bool :=
   match ids with
   | [] => false
   | _ :: rest => runPrefix run ids || adjacentRun rest run
 
 /-- 依次从活动序列中删除指定 ID；`seen` 始终不变。 -/
-private def deleteAll {Id : Type} [DecidableEq Id] (ids : List Id) : List Id → List Id
+def deleteAll {Id : Type} [DecidableEq Id] (ids : List Id) : List Id → List Id
   | [] => ids
   | id :: rest => deleteAll (deleteFirst id ids) rest
 
 /-- 新区间和旧区间都必须满足严格的 `start < stop`。 -/
-private def validSpan (span : Interval) : Bool := decide (span.1 < span.2)
+def validSpan (span : Interval) : Bool := decide (span.1 < span.2)
 
 /--
 把单个操作应用到批次内的运行状态。
 这里只返回 `ids` 与 `seen`；版本和日志由整个批次成功后统一提交。
 -/
-private def applyOne {Id : Type} [DecidableEq Id] (ids seen : List Id) (op : Op Id) :
+def applyOne {Id : Type} [DecidableEq Id] (ids seen : List Id) (op : Op Id) :
     Except (SpaceError Id) (List Id × List Id) :=
   match op with
   | .insert id afterId =>
@@ -180,7 +180,7 @@ private def applyOne {Id : Type} [DecidableEq Id] (ids seen : List Id) (op : Op 
         .ok (ids, seen)
 
 /-- 顺序执行批次内操作；任一失败都会丢弃本批次已产生的运行状态。 -/
-private def runOps {Id : Type} [DecidableEq Id] (ids seen : List Id) : List (Op Id) →
+def runOps {Id : Type} [DecidableEq Id] (ids seen : List Id) : List (Op Id) →
     Except (SpaceError Id) (List Id × List Id)
   | [] => .ok (ids, seen)
   | op :: rest =>
