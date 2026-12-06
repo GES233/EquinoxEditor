@@ -11,6 +11,7 @@ import NeumeCore.PinLifecycleChecks
 import NeumeCore.OutputChecks
 import NeumeCore.WindowingChecks
 import NeumeCore.RuntimeSpecChecks
+import NeumeCore.GesturesChecks
 
 open NeumeCore
 
@@ -141,4 +142,5 @@ def main : IO Unit := do
   NeumeCore.OutputChecks.run
   NeumeCore.WindowingChecks.run
   NeumeCore.RuntimeSpecChecks.run
-  IO.println "All 410 NeumeCore checks passed."
+  NeumeCore.GesturesChecks.run
+  IO.println "All 425 NeumeCore checks passed."

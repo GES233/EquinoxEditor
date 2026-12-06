@@ -33,3 +33,5 @@ import NeumeCore.Windowing
 import NeumeCore.WindowingLaws
 import NeumeCore.RuntimeSpec
 import NeumeCore.RuntimeSpecLaws
+import NeumeCore.Gestures
+import NeumeCore.GesturesLaws
