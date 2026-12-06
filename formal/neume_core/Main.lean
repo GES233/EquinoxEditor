@@ -7,6 +7,7 @@ import NeumeCore.ResolveChecks
 import NeumeCore.SyllableChecks
 import NeumeCore.PhonologyRefChecks
 import NeumeCore.PinChecks
+import NeumeCore.WindowingChecks
 
 open NeumeCore
 
@@ -133,4 +134,5 @@ def main : IO Unit := do
   NeumeCore.SyllableChecks.run
   NeumeCore.PhonologyRefChecks.run
   NeumeCore.PinChecks.run
-  IO.println "All 324 NeumeCore checks passed."
+  NeumeCore.WindowingChecks.run
+  IO.println "All 344 NeumeCore checks passed."
