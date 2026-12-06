@@ -1,10 +1,10 @@
 # 从编辑器语义到可执行数学：Neume 内核形式化笔记
 
-> 状态：已完成 Tamale 与 Coconut 全层（`Coord/Warp`、`Op/Space/Anchor/Transport`、`WarpProvider` 跨坐标系 Tempo 复合、泛型分支 `History`、`Track / Workspace / Command` 聚合与引擎无关两阶段 `Resolve`）的可执行实现与机器检查证明（28 个 `.lean` 文件、206 条公开定理、282 项可执行检查，0 `sorry`，零外部依赖）。后续 Neume 领域层（melisma / 分窗 / pin carrier）随实现生长。
+> 状态：已完成 Tamale 与 Coconut 全层，以及 Neume D1 显式 melisma 分组、D3 stable phonology ref、D4 pin carrier 的可执行实现与机器检查证明（37 个 `.lean` 文件、246 条公开定理、324 项可执行检查，0 `sorry`，零外部依赖）。D2 分窗按用户决定延期。
 
 ## 摘要
 
-Neume 的可移植性不应建立在“另一种语言也能读懂这些模块”上，而应建立在一组语言无关、可执行、可测试、可证明的语义定义上。本文记录如何从 Elixir 实现中逐层抽离出这套零依赖 Lean 4 内核——从最底层的分段坐标 `Warp` 出发，经由身份空间 `Space`、跨坐标系 `WarpProvider`，一路搭到多轨聚合 `Workspace / Command`、分支历史 `History` 与引擎无关渲染检查 `Resolve`，并展示形式化证明如何反过来暴露实现与直觉之间的真实边界。
+Neume 的可移植性不应建立在“另一种语言也能读懂这些模块”上，而应建立在一组语言无关、可执行、可测试、可证明的语义定义上。本文记录如何从 Elixir 实现中逐层抽离出这套零依赖 Lean 4 内核——从最底层的分段坐标 `Warp` 出发，经由身份空间 `Space`、跨坐标系 `WarpProvider`，一路搭到多轨聚合 `Workspace / Command`、分支历史 `History`、引擎无关渲染检查 `Resolve`、Neume D1 音节分组代数、D3 稳定音素引用与 D4 pin carrier，并展示形式化证明如何反过来暴露实现与直觉之间的真实边界。
 
 ## 1. 为什么从 Warp 开始
 
@@ -50,7 +50,7 @@ Warp 足够小，却包含编辑器内核的典型困难：部分性、复合、
 
 另一处测试也反过来校正了书写测试的人：一组两段 Warp 的复合定义域是 `[1,2]`，像为 `[10,14]`，最初把内点 `3/2` 的像 `12` 误写成区间起点像，运行后即刻暴露。
 
-这个偏差说明：把代码写成数学记号并不会自动得到正确语义。随着模块向上生长，可执行场景矩阵从最初 39 项扩展到 141 项、260 项，再到目前的 **282 项**（Coord/Warp 46 + Temporal 95 + WarpProvider 42 + History 44 + Workspace/Command 33 + Resolve 22）。它们作为 Lean 规范的一部分，与 Elixir 语义逐段对照；未来需要跨语言自动差分时，可直接从同一套 Lean 入口导出 JSON conformance vectors。
+这个偏差说明：把代码写成数学记号并不会自动得到正确语义。随着模块向上生长，可执行场景矩阵从最初 39 项扩展到 141 项、260 项、282 项、292 项、305 项，再到目前的 **324 项**（Coord/Warp 46 + Temporal 95 + WarpProvider 42 + History 44 + Workspace/Command 33 + Resolve 22 + Syllable 10 + PhonologyRef 13 + Pin 19）。它们作为 Lean 规范的一部分，与 Elixir 语义逐段对照；未来需要跨语言自动差分时，可直接从同一套 Lean 入口导出 JSON conformance vectors。
 
 ## 6. Warp 代数律、求值与区间完备刻画
 
@@ -116,8 +116,32 @@ Coconut 层的最后一块拼图是渲染前检查与端口折叠（[Resolve.lea
 
 至此，Tamale + Coconut 的纯函数编辑与检查内核已全部闭合。
 
-## 13. 接下来往哪里走
+## 13. Neume D1：组是派生关系，不是持久对象
 
-下一阶段将进入 Neume 领域层（D 阶段）：抽离纯结构契约——显式 melisma 音节分组代数（`Neume.Syllable`）、`RestSplit3Beats` 分窗局部性、`Neume.Phonology.Ref` 稳定音素引用与重定向，以及 `Pin<S>` / `Pin<Ph>` / `Pin<Co<S,Ph>>` 的生存矩阵与单调升级守卫（把具体 G2P 词典和 Pure-FP 运行时工艺留在适配器层）。之后按需在 `Main.lean` 增加跨语言 JSON conformance vector 导出；并发与取消协议仍保持边界清晰，留给 TLA+ 单独建模。
+D1 把 `Neume.Syllable` 的显式 melisma 语义抽成 [Syllable.lean](<NeumeCore/Syllable.lean>) 与 [SyllableLaws.lean](<NeumeCore/SyllableLaws.lean>)：持久事实只有音符 ID、tick 区间和原始续音旗标；`headId`、`memberIndex` 与实际生效的 `isContinuation` 全部按输入顺序重新计算。续音只在存在直接前驱且 `previous.endTick = item.startTick` 时成立，否则旗标静默失效。
+
+这组看似直观的规则由 10 条一般定理钉死：长度和 ID 投影守恒、首项必为头、每个 membership 都能找到真实组头、同组序号连续，以及三条编辑手势定理——删头后首个续音晋升并把后续序号整体减一、出缝后旗标失效、拆分后的右子继承左子所在组并恰好递增一个序号。删头定理还明确保留“没有可贴接的新外部前驱”条件；若中间删头后与前组贴接，续音应当并入前组，而不是无条件晋升。
+
+形式化也迫使我们补上一个直觉表述容易漏掉的前置条件：全局按 `headId` 过滤并断言序号等于 `List.range`，必须要求输入音符 ID `Nodup`。否则两个不同时间的组若复用同一 ID，过滤结果会把两段 `0, 1, ...` 拼接起来，原命题事实上不成立。Lean 证明没有放宽这条语义，而是把 ID 唯一性显式写进定理。
+
+## 14. Neume D3：位置性引用也必须确定解析
+
+D3 把 stable phonology ref 抽成 [PhonologyRef.lean](<NeumeCore/PhonologyRef.lean>) 与 [PhonologyRefLaws.lean](<NeumeCore/PhonologyRefLaws.lean>)。unit 是 D1 的组头 ID，segment 是组内成员序号与成员内音素序号；具体音素序列只通过 `NotePhonemes` oracle 注入，因此这层证明不涉及任何词典、G2P 或 worker。
+
+`unitsFromGroups` 对任意 membership 列表执行去重、过滤和稳定插入排序。往返证明则利用 D1 的 `List.range` 连续编号：派生组的成员列表已经有序，排序保持不变，且 `memberIndex` 位置精确取回原 membership。由此，`resolve_segmentOf_roundtrip` 不需要逐个音符算例就证明了任意合法 ref 都回到原音符的原音素。
+
+另外四条失败定理分别隔离 unit 不存在、member 越界、音素序列缺失和 index 越界，所有失败都返回原始 ref，绝不退化为“选一个近似音素”。`redirect_preserves_phoneme_target` 与 `redirect_out_of_range` 则钉住 repatch 的机械边界：锚定音符仍存活时只重写 unit/member、保留 index；界内解析保义，序列缩短后确定性失败。是否报告 `:degraded`、是否落历史边属于编辑器历史状态机，不在纯引用层复制。
+
+## 15. Neume D4：carrier 决定身份爆炸半径
+
+D4 把 pin 的持久化身份抽成 [Pin.lean](<NeumeCore/Pin.lean>) 与 [PinLaws.lean](<NeumeCore/PinLaws.lean>)。descriptor 由 payload schema 分派 carrier/base，而不是由最终 runtime 端口反推；seed、backend、Pure-FP manifest 和 worker 路径没有进入任何底料字段。
+
+21 条定理把 survival matrix 变成可机检契约：`Pin<S>` 只钉 track/note origin 与 `note_tick`，所以改词、换声库、改音高和拖动不炸，merge 吸收或跨轨 origin 变化必炸；`Pin<Co<S,Ph>>` 另外钉 unit、全组 lyric/phonemes 和字典级 phonology digest，所以组外编辑不炸，组内输入事实、dictionary 或组头迁移必炸。legacy 续音继续忽略自身歌词和显式音素，保持旧工程语义。
+
+位置性 ref 的安全边界因此清晰：D3 负责确定性解析和机械重定，D4 的 base 负责先让语义漂移显式冲突，repatch 才允许重签。版本门禁拒绝一切世代降级，纯 score v2 不触发音素 probe，含任何 v2 的批次不得回退 legacy 猜解。最后，`pinChannelSpec` 直接复用 C3：静态 projection/digest 对 probe payload 放行，但 transport 死亡仍在 Neume 裁决之前一票否决。
+
+## 16. 接下来往哪里走
+
+Neume D1/D3/D4 已闭合，D2 `RestSplit3Beats` 因启发式较强按用户决定延期。下一阶段可在 `Main.lean` 增加跨语言 JSON conformance vector 导出；并发与取消协议仍保持边界清晰，留给 TLA+ 单独建模。
 
 最终目标始终如一：不是写一篇装饰公式的文章，而是沉淀一套能独立替换宿主语言的语义资产——Elixir 是当前原型，Lean 是可执行参考与机器证明基座，未来的跨语言生产实现则受同一组定理与场景矩阵的硬约束。

@@ -19,3 +19,9 @@ import NeumeCore.Command
 import NeumeCore.WorkspaceLaws
 import NeumeCore.Resolve
 import NeumeCore.ResolveLaws
+import NeumeCore.Syllable
+import NeumeCore.SyllableLaws
+import NeumeCore.PhonologyRef
+import NeumeCore.PhonologyRefLaws
+import NeumeCore.Pin
+import NeumeCore.PinLaws

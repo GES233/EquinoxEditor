@@ -4,6 +4,9 @@ import NeumeCore.WarpProviderChecks
 import NeumeCore.HistoryChecks
 import NeumeCore.WorkspaceChecks
 import NeumeCore.ResolveChecks
+import NeumeCore.SyllableChecks
+import NeumeCore.PhonologyRefChecks
+import NeumeCore.PinChecks
 
 open NeumeCore
 
@@ -127,4 +130,7 @@ def main : IO Unit := do
   NeumeCore.HistoryChecks.run
   NeumeCore.WorkspaceChecks.run
   NeumeCore.ResolveChecks.run
-  IO.println "All 282 NeumeCore checks passed."
+  NeumeCore.SyllableChecks.run
+  NeumeCore.PhonologyRefChecks.run
+  NeumeCore.PinChecks.run
+  IO.println "All 324 NeumeCore checks passed."
