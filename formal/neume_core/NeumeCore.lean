@@ -25,5 +25,9 @@ import NeumeCore.PhonologyRef
 import NeumeCore.PhonologyRefLaws
 import NeumeCore.Pin
 import NeumeCore.PinLaws
+import NeumeCore.Output
+import NeumeCore.OutputLaws
 import NeumeCore.Windowing
 import NeumeCore.WindowingLaws
+import NeumeCore.RuntimeSpec
+import NeumeCore.RuntimeSpecLaws

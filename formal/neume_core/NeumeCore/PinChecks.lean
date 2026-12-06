@@ -136,6 +136,12 @@ def run : IO Unit := do
       canReplace .pitchCurveV2 .pitchCurveV2,
       canReplace .modelOutputV1 .scorePitchV2)
     (false, true, true, false)
+  check "D04t replace_pin isolates modelOutputV1 in both directions"
+    (canReplace .pitchPointsV1 .modelOutputV1,
+      canReplace .scorePitchV2 .modelOutputV1,
+      canReplace .modelOutputV1 .modelOutputV1,
+      canReplace .modelOutputV1 .pitchPointsV1)
+    (false, false, false, false)
   check "D04p pure score v2 avoids probe while duration requires it"
     (batchRequiresProbe [.scorePitchV2, .pitchCurveV2],
       batchRequiresProbe [.phonemeDurationV2],
@@ -153,6 +159,6 @@ def run : IO Unit := do
   check "D04s Resolve probe ignores stale digest and failing projection"
     (Resolve.resolveOne (fun _ => "fresh") testWs testPatch testSpec) (.ok "points")
 
-  IO.println "All 19 NeumeCore Pin checks passed."
+  IO.println "All 20 NeumeCore Pin checks passed."
 
 end NeumeCore.PinChecks

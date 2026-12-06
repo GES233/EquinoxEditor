@@ -58,14 +58,19 @@ def describe : PayloadSchema → Descriptor
   | .pitchCurveV2 => ⟨.pitchCurveV2, .scoreRegionV1, .score⟩
   | .modelOutputV1 => ⟨.modelOutputV1, .modelOutputBaseV1, .modelOutput⟩
 
-/-- payload 世代：只允许同世代或向上替换。 -/
+/-- payload 世代：1 = legacy，2 = v2，3 = model_output_v1（对照 `Neume.Pin.Schema.payload_generation/1`）。 -/
 def payloadGeneration : PayloadSchema → Nat
   | .pitchPointsV1 | .pitchCurveV1 | .phonemeDurationV1 => 1
   | .scorePitchV2 | .phonemeDurationV2 | .pitchCurveV2 => 2
   | .modelOutputV1 => 3
 
+/-- `replace_pin` 准入判定：
+1. 拒绝跨世代降级（含 `modelOutputV1 → legacy/v2`）；
+2. 拒绝以 `modelOutputV1` 为目标（`modelOutputV1` 底料必须由模型提取，
+   `PitchPin.base` / `DurationPin.base` 对其返回 `:output_extraction_required`）。
+因此 `replace_pin` 对 `modelOutputV1` 形成完全隔离，只在 legacy/v2 之间同世代替换或升级。 -/
 def canReplace (old new : PayloadSchema) : Bool :=
-  decide (payloadGeneration old ≤ payloadGeneration new)
+  new != .modelOutputV1 && decide (payloadGeneration old ≤ payloadGeneration new)
 
 /-- 仅 duration 的可表达性需要 probe 物化音素序列；纯 score pin 不需要。 -/
 def requiresProbe : PayloadSchema → Bool

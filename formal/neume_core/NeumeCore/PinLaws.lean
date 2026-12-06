@@ -153,7 +153,8 @@ theorem pinInputV1_continuation_ignores_own_lyric
 -- ============================================================
 
 theorem canReplace_iff (old new : PayloadSchema) :
-    canReplace old new = true ↔ payloadGeneration old ≤ payloadGeneration new := by
+    canReplace old new = true ↔
+      new ≠ .modelOutputV1 ∧ payloadGeneration old ≤ payloadGeneration new := by
   simp [canReplace]
 
 /-- 任何 payload 世代降级都被拒绝。 -/
@@ -162,14 +163,31 @@ theorem replacePin_no_downgrade (old new : PayloadSchema)
     canReplace old new = false := by
   simp [canReplace, Nat.not_le.mpr hdowngrade]
 
-theorem replacePin_same_schema (schema : PayloadSchema) : canReplace schema schema = true := by
+/-- 非 `modelOutputV1` 的同 schema 替换恒允许。 -/
+theorem replacePin_same_schema (schema : PayloadSchema) (hne : schema ≠ .modelOutputV1) :
+    canReplace schema schema = true := by
+  simp [canReplace, hne]
+
+/-- `replace_pin` 永远拒绝以 `modelOutputV1` 为目标（必须经模型提取写入）。 -/
+theorem replacePin_rejects_modelOutput_target (old : PayloadSchema) :
+    canReplace old .modelOutputV1 = false := by
   simp [canReplace]
+
+/-- `replace_pin` 永远拒绝以 `modelOutputV1` 为源（目标非 `modelOutputV1` 时触发降级，
+目标为 `modelOutputV1` 时触发提取门禁）。 -/
+theorem replacePin_rejects_modelOutput_source (new : PayloadSchema) :
+    canReplace .modelOutputV1 new = false := by
+  cases new <;> rfl
 
 /-- legacy → v2 是显式允许的升级。 -/
 theorem replacePin_legacy_to_v2 (old new : PayloadSchema)
     (hold : payloadGeneration old = 1) (hnew : payloadGeneration new = 2) :
     canReplace old new = true := by
-  simp [canReplace, hold, hnew]
+  have hne : new ≠ .modelOutputV1 := by
+    intro h
+    subst h
+    simp [payloadGeneration] at hnew
+  simp [canReplace, hne, hold, hnew]
 
 /-- 纯 score v2 批次不需要 probe 物化音素序列。 -/
 theorem requiresProbe_false_for_score_v2 (schemas : List PayloadSchema)
