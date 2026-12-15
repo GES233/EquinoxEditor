@@ -1,1 +1,6 @@
 /.lake
+/lake-packages
+*.olean
+*.ilean
+.DS_Store
+/paper/*.pdf
